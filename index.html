@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Torn Christmas Town Full Map</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header id="toolbar">
+        <div class="brand">Christmas Town Map</div>
+        <div id="stats">Loading map data...</div>
+        <div class="controls">
+            <label class="btn" for="file-upload">Load Local JSON</label>
+            <input type="file" id="file-upload" accept=".json" hidden>
+            <button id="btn-reset" class="btn">Center View</button>
+        </div>
+        <div id="coords">X: --, Y: --</div>
+    </header>
+
+    <main id="viewport">
+        <div id="world-canvas">
+            <div id="layer-base"></div>
+            <div id="layer-top"></div>
+        </div>
+    </main>
+
+    <script src="script.js"></script>
+</body>
+</html>
