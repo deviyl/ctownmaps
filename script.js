@@ -1,4 +1,5 @@
 const IMG_BASE = 'https://www.torn.com/images/v2/christmas_town/library/';
+const WORKER_MAPS_URL = 'https://ctownmaps.deviyl.workers.dev/maps';
 const TILE_SIZE = 30;
 
 const viewport = document.getElementById('viewport');
@@ -7,6 +8,7 @@ const layerBase = document.getElementById('layer-base');
 const layerTop = document.getElementById('layer-top');
 const statsEl = document.getElementById('stats');
 const coordsEl = document.getElementById('coords');
+const mapSelect = document.getElementById('map-select');
 const fileUpload = document.getElementById('file-upload');
 const btnReset = document.getElementById('btn-reset');
 
@@ -42,6 +44,8 @@ function renderMap(objects) {
 
     if (!Array.isArray(objects) || objects.length === 0) {
         statsEl.textContent = 'No objects found in JSON.';
+        contentWidth = 0;
+        contentHeight = 0;
         return;
     }
 
@@ -88,6 +92,48 @@ function renderMap(objects) {
     centerView();
 }
 
+async function loadMapBySlug(slug) {
+    statsEl.textContent = `Loading maps/${slug}.json...`;
+    try {
+        const res = await fetch(`./maps/${slug}.json`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        renderMap(data);
+    } catch (err) {
+        statsEl.textContent = `Could not load maps/${slug}.json (${err.message}).`;
+    }
+}
+
+async function initMapDropdown() {
+    let slugs = ['christmas_town', 'torzen_chests'];
+    try {
+        const res = await fetch(WORKER_MAPS_URL);
+        if (res.ok) {
+            const payload = await res.json();
+            if (Array.isArray(payload.maps) && payload.maps.length > 0) {
+                slugs = payload.maps;
+            }
+        }
+    } catch (_) {
+        // Fallback list stays usable if Worker is unreachable
+    }
+
+    mapSelect.innerHTML = '';
+    slugs.forEach(slug => {
+        const opt = document.createElement('option');
+        opt.value = slug;
+        opt.textContent = slug.replace(/_/g, ' ');
+        mapSelect.appendChild(opt);
+    });
+
+    const params = new URLSearchParams(location.search);
+    const requested = params.get('map');
+    const initial = requested && slugs.includes(requested) ? requested : slugs[0];
+
+    mapSelect.value = initial;
+    await loadMapBySlug(initial);
+}
+
 // Pan & Zoom Events
 viewport.addEventListener('mousedown', e => {
     isDragging = true;
@@ -128,6 +174,14 @@ viewport.addEventListener('wheel', e => {
     updateTransform();
 }, { passive: false });
 
+mapSelect.addEventListener('change', () => {
+    const slug = mapSelect.value;
+    const url = new URL(location.href);
+    url.searchParams.set('map', slug);
+    history.replaceState(null, '', url);
+    loadMapBySlug(slug);
+});
+
 btnReset.addEventListener('click', centerView);
 
 fileUpload.addEventListener('change', e => {
@@ -137,20 +191,13 @@ fileUpload.addEventListener('change', e => {
     reader.onload = ev => {
         try {
             renderMap(JSON.parse(ev.target.result));
+            statsEl.textContent = `Local file: ${file.name} | ${statsEl.textContent}`;
         } catch (err) {
             statsEl.textContent = 'Invalid JSON file.';
         }
     };
     reader.readAsText(file);
+    e.target.value = '';
 });
 
-// Auto-load map-data.json from same directory
-fetch('./map-data.json')
-    .then(res => {
-        if (!res.ok) throw new Error('No map-data.json found yet');
-        return res.json();
-    })
-    .then(data => renderMap(data))
-    .catch(() => {
-        statsEl.textContent = 'Ready. Load a local map-data.json or upload one to the repo.';
-    });
+initMapDropdown();
