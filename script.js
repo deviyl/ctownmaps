@@ -79,18 +79,24 @@ function renderContributorsModal() {
 
     entries.forEach(c => {
         const li = document.createElement('li');
-        const left = document.createElement('span');
-        left.textContent = c.username;
+
+        const link = document.createElement('a');
+        link.className = 'contributor-link';
+        link.href = `https://www.torn.com/profiles.php?XID=${encodeURIComponent(c.id)}`;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = c.username;
+
         const meta = document.createElement('span');
         meta.className = 'contributor-meta';
         meta.textContent = `[${c.id}]`;
-        left.appendChild(meta);
+        link.appendChild(meta);
 
         const right = document.createElement('span');
         right.className = 'contributor-blocks';
         right.textContent = `${c.blocks.toLocaleString()} blocks`;
 
-        li.append(left, right);
+        li.append(link, right);
         contributorsList.appendChild(li);
     });
 }
