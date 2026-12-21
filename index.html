@@ -15,6 +15,7 @@
                 <option value="christmas_town">christmas town</option>
             </select>
             <button id="btn-reset" class="btn">Center View</button>
+            <button id="btn-contributors" class="btn">Map Contributors</button>
         </div>
         <div id="coords">X: --, Y: --</div>
     </header>
@@ -25,6 +26,17 @@
             <div id="layer-top"></div>
         </div>
     </main>
+
+    <div id="contributors-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="contributors-title">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h2 id="contributors-title">Map Contributors</h2>
+                <button id="btn-close-modal" class="modal-close" aria-label="Close">&times;</button>
+            </div>
+            <p class="modal-note">Anyone who contributed more than 500 blocks to this map is listed here.</p>
+            <ul id="contributors-list" class="contributors-list"></ul>
+        </div>
+    </div>
 
     <script src="script.js"></script>
 </body>
