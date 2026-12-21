@@ -1,6 +1,6 @@
 const IMG_BASE = 'https://www.torn.com/images/v2/christmas_town/library/';
 const WORKER_MAPS_URL = 'https://ctownmaps.deviyl.workers.dev/maps';
-const CONTRIBUTOR_MIN_BLOCKS = 500;
+const CONTRIBUTOR_MIN_BLOCKS = 10000;
 const POLL_INTERVAL_MS = 60000;
 const TILE_SIZE = 30;
 
