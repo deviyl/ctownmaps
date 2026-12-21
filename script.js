@@ -72,7 +72,8 @@ function renderContributorsModal() {
 
     if (entries.length === 0) {
         const li = document.createElement('li');
-        li.textContent = 'No contributors above 500 blocks yet.';
+        const formattedThreshold = CONTRIBUTOR_MIN_BLOCKS.toLocaleString();
+        li.textContent = `No contributors above ${formattedThreshold} blocks yet.`;
         contributorsList.appendChild(li);
         return;
     }
