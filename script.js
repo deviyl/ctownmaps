@@ -43,6 +43,13 @@ function normalizeMapPayload(payload) {
         const objects = payload.filter(o => o && typeof o.x === 'number' && typeof o.y === 'number' && o.s);
         return { contributors: firstContrib, objects };
     }
+    if (payload && Array.isArray(payload.tiles)) {
+        const objects = payload.objects.map(([x, y, i]) => {
+            const [s, w, h, t] = payload.tiles[i];
+            return { x: Math.round(x * TILE_SIZE), y: Math.round(y * TILE_SIZE), w, h, t, s };
+        });
+        return { contributors: payload.contributors || {}, objects };
+    }
     if (payload && typeof payload === 'object') {
         return {
             contributors: payload.contributors && typeof payload.contributors === 'object' ? payload.contributors : {},
@@ -108,6 +115,7 @@ function renderMap(payload, { resetView = true } = {}) {
 
     layerBase.innerHTML = '';
     layerTop.innerHTML = '';
+    rendered = [];
 
     if (objects.length === 0) {
         statsEl.textContent = 'No objects found in JSON.';
@@ -143,6 +151,7 @@ function renderMap(payload, { resetView = true } = {}) {
         img.draggable = false;
 
         div.appendChild(img);
+        rendered.push({ o, div });
         (o.t === 1 ? topFrag : baseFrag).appendChild(div);
     });
 
@@ -152,6 +161,7 @@ function renderMap(payload, { resetView = true } = {}) {
     activeSignature = computeSignature(objects);
     const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     statsEl.textContent = `${objects.length} objects | ${Math.round(contentWidth / TILE_SIZE)}×${Math.round(contentHeight / TILE_SIZE)} tiles | updated ${stamp}`;
+    drawPaint();
     if (resetView) centerView();
 }
 
@@ -204,14 +214,105 @@ async function init() {
     await loadMapBySlug(initial);
 
     pollTimer = setInterval(async () => {
-        if (document.hidden) return;
+        if (document.hidden || painted.size) return; // keep drawings in place
         await refreshDropdownList();
         await loadMapBySlug(mapSelect.value || activeSlug, { silent: true });
     }, POLL_INTERVAL_MS);
 }
 
-viewport.addEventListener('mousedown', e => { isDragging = true; startX = e.clientX - panX; startY = e.clientY - panY; });
-window.addEventListener('mouseup', () => { isDragging = false; });
+// Painting: cells are "tileX,tileY" in the same space as object positions.
+const layerPaint = document.getElementById('layer-paint');
+const btnDraw = document.getElementById('btn-draw');
+const btnClear = document.getElementById('btn-clear');
+const btnAdmin = document.getElementById('btn-admin');
+const adminDialog = document.getElementById('admin-dialog');
+const painted = new Set();
+let rendered = [], drawMode = false, lastCell = null;
+
+function addPaintCell(key) {
+    const [x, y] = key.split(',').map(Number);
+    const div = document.createElement('div');
+    div.className = 'paint-cell';
+    div.style.cssText = `left:${x * TILE_SIZE - originOffsetX}px;top:${y * TILE_SIZE - originOffsetY}px;`;
+    layerPaint.appendChild(div);
+}
+
+function drawPaint() {
+    layerPaint.innerHTML = '';
+    painted.forEach(addPaintCell);
+    btnClear.hidden = btnAdmin.hidden = !painted.size;
+}
+
+function clearPaint() {
+    painted.clear();
+    rendered.forEach(r => r.div.classList.remove('doomed'));
+    drawPaint();
+}
+
+function paintAt(e) {
+    const rect = viewport.getBoundingClientRect();
+    const x = Math.floor(((e.clientX - rect.left - panX) / scale + originOffsetX) / TILE_SIZE);
+    const y = Math.floor(((e.clientY - rect.top - panY) / scale + originOffsetY) / TILE_SIZE);
+    const [fromX, fromY] = lastCell || [x, y];
+    const steps = Math.max(Math.abs(x - fromX), Math.abs(y - fromY), 1);
+    for (let i = 0; i <= steps; i++) { // fill gaps left by fast mouse moves
+        const key = `${Math.round(fromX + (x - fromX) * i / steps)},${Math.round(fromY + (y - fromY) * i / steps)}`;
+        if (!painted.has(key)) { painted.add(key); addPaintCell(key); }
+    }
+    lastCell = [x, y];
+    btnClear.hidden = btnAdmin.hidden = false;
+}
+
+btnDraw.addEventListener('click', () => {
+    drawMode = !drawMode;
+    btnDraw.classList.toggle('active', drawMode);
+    viewport.classList.toggle('drawing', drawMode);
+});
+btnClear.addEventListener('click', clearPaint);
+
+btnAdmin.addEventListener('click', () => {
+    const doomed = rendered.filter(({ o }) => {
+        for (let x = Math.floor(o.x / TILE_SIZE); x * TILE_SIZE < o.x + o.w; x++)
+            for (let y = Math.floor(o.y / TILE_SIZE); y * TILE_SIZE < o.y + o.h; y++)
+                if (painted.has(`${x},${y}`)) return true;
+        return false;
+    });
+    doomed.forEach(r => r.div.classList.add('doomed'));
+    document.getElementById('admin-summary').textContent = `Delete ${doomed.length} objects (outlined in red)?`;
+    document.getElementById('admin-password').value = '';
+    adminDialog.returnValue = '';
+    adminDialog.showModal();
+});
+
+adminDialog.addEventListener('close', async () => {
+    if (adminDialog.returnValue !== 'delete') {
+        rendered.forEach(r => r.div.classList.remove('doomed'));
+        return;
+    }
+    const slug = activeSlug;
+    statsEl.textContent = 'Deleting...';
+    try {
+        const res = await fetch(WORKER_MAPS_URL.replace(/maps$/, 'delete'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ map: slug, password: document.getElementById('admin-password').value, cells: [...painted].map(k => k.split(',').map(Number)) })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        rendered.filter(r => r.div.classList.contains('doomed')).forEach(r => r.div.remove());
+        clearPaint();
+        statsEl.textContent = 'Deleted. The site catches up in a minute or two.';
+    } catch (err) {
+        statsEl.textContent = `Delete failed: ${err.message}`;
+    }
+});
+
+viewport.addEventListener('mousedown', e => {
+    if (drawMode && e.button === 0) { e.preventDefault(); lastCell = null; paintAt(e); return; }
+    e.preventDefault(); isDragging = true; startX = e.clientX - panX; startY = e.clientY - panY; });
+window.addEventListener('mouseup', () => { isDragging = false; lastCell = null; });
+window.addEventListener('mousemove', e => { if (lastCell && e.buttons & 1) paintAt(e); });
+viewport.addEventListener('contextmenu', e => { if (drawMode) e.preventDefault(); });
 window.addEventListener('mousemove', e => {
     const rect = viewport.getBoundingClientRect();
     const mx = (e.clientX - rect.left - panX) / scale + originOffsetX;
@@ -235,6 +336,7 @@ viewport.addEventListener('wheel', e => {
 }, { passive: false });
 
 mapSelect.addEventListener('change', () => {
+    clearPaint();
     activeSignature = '';
     const slug = mapSelect.value;
     const url = new URL(location.href);
