@@ -10,54 +10,35 @@ const layerTop = document.getElementById('layer-top');
 const statsEl = document.getElementById('stats');
 const coordsEl = document.getElementById('coords');
 const mapSelect = document.getElementById('map-select');
-const fileUpload = document.getElementById('file-upload');
 const btnReset = document.getElementById('btn-reset');
 
-let scale = 1;
-let panX = 0;
-let panY = 0;
-let isDragging = false;
-let startX = 0;
-let startY = 0;
-let originOffsetX = 0;
-let originOffsetY = 0;
-let contentWidth = 0;
-let contentHeight = 0;
+let scale = 1, panX = 0, panY = 0;
+let isDragging = false, startX = 0, startY = 0;
+let originOffsetX = 0, originOffsetY = 0, contentWidth = 0, contentHeight = 0;
+let activeSlug = 'christmas_town', activeSignature = '', pollTimer = null;
 
-let activeSlug = 'christmas_town';
-let activeSignature = '';
-let localMode = false;
-let pollTimer = null;
-
-function updateTransform() {
-    canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
-}
+const updateTransform = () => { canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`; };
 
 function centerView() {
-    const vw = viewport.clientWidth;
-    const vh = viewport.clientHeight;
-    if (contentWidth === 0 || contentHeight === 0) return;
-
+    const vw = viewport.clientWidth, vh = viewport.clientHeight;
+    if (!contentWidth || !contentHeight) return;
     scale = Math.min(vw / contentWidth, vh / contentHeight, 1) * 0.9;
     panX = (vw - contentWidth * scale) / 2;
     panY = (vh - contentHeight * scale) / 2;
     updateTransform();
 }
 
-function computeSignature(objects) {
-    if (!Array.isArray(objects)) return '';
-    const keys = objects.map(o => `${o.x}|${o.y}|${o.w}|${o.h}|${o.t}|${o.s}`).sort();
-    return `${keys.length}:${keys.join(',')}`;
-}
+const computeSignature = objects => Array.isArray(objects)
+    ? `${objects.length}:${objects.map(o => `${o.x}|${o.y}|${o.w}|${o.h}|${o.t}|${o.s}`).sort().join(',')}`
+    : '';
 
-function renderMap(objects, { resetView = true, prefix = '' } = {}) {
+function renderMap(objects, { resetView = true } = {}) {
     layerBase.innerHTML = '';
     layerTop.innerHTML = '';
 
     if (!Array.isArray(objects) || objects.length === 0) {
-        statsEl.textContent = `${prefix}No objects found in JSON.`;
-        contentWidth = 0;
-        contentHeight = 0;
+        statsEl.textContent = 'No objects found in JSON.';
+        contentWidth = contentHeight = 0;
         activeSignature = '0:';
         return;
     }
@@ -81,21 +62,15 @@ function renderMap(objects, { resetView = true, prefix = '' } = {}) {
     objects.forEach(o => {
         const div = document.createElement('div');
         div.className = 'ct-tile';
-        div.style.left = `${o.x - minX}px`;
-        div.style.top = `${o.y - minY}px`;
-        div.style.width = `${o.w}px`;
-        div.style.height = `${o.h}px`;
+        div.style.cssText = `left:${o.x - minX}px;top:${o.y - minY}px;width:${o.w}px;height:${o.h}px;`;
 
         const img = document.createElement('img');
-        img.src = o.s.startsWith('http') || o.s.startsWith('/')
-            ? (o.s.startsWith('/') ? `https://www.torn.com${o.s}` : o.s)
-            : `${IMG_BASE}${encodeURI(o.s)}`;
+        img.src = o.s.startsWith('http') ? o.s : o.s.startsWith('/') ? `https://www.torn.com${o.s}` : `${IMG_BASE}${encodeURI(o.s)}`;
         img.loading = 'lazy';
         img.draggable = false;
 
         div.appendChild(img);
-        if (o.t === 1) topFrag.appendChild(div);
-        else baseFrag.appendChild(div);
+        (o.t === 1 ? topFrag : baseFrag).appendChild(div);
     });
 
     layerBase.appendChild(baseFrag);
@@ -103,35 +78,23 @@ function renderMap(objects, { resetView = true, prefix = '' } = {}) {
 
     activeSignature = computeSignature(objects);
     const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    statsEl.textContent = `${prefix}${objects.length} objects | ${Math.round(contentWidth / TILE_SIZE)}×${Math.round(contentHeight / TILE_SIZE)} tiles | updated ${stamp}`;
-
+    statsEl.textContent = `${objects.length} objects | ${Math.round(contentWidth / TILE_SIZE)}×${Math.round(contentHeight / TILE_SIZE)} tiles | updated ${stamp}`;
     if (resetView) centerView();
 }
 
 async function loadMapBySlug(slug, { silent = false } = {}) {
-    if (localMode) return;
     const isSameMap = slug === activeSlug && activeSignature !== '';
     activeSlug = slug;
-
-    if (!silent || !isSameMap) {
-        statsEl.textContent = `Loading maps/${slug}.json...`;
-    }
+    if (!silent || !isSameMap) statsEl.textContent = `Loading maps/${slug}.json...`;
 
     try {
         const res = await fetch(`./maps/${slug}.json?t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        const nextSig = computeSignature(data);
-
-        if (isSameMap && nextSig === activeSignature) {
-            return;
-        }
-
+        if (isSameMap && computeSignature(data) === activeSignature) return;
         renderMap(data, { resetView: !isSameMap });
     } catch (err) {
-        if (!silent) {
-            statsEl.textContent = `Could not load maps/${slug}.json (${err.message}).`;
-        }
+        if (!silent) statsEl.textContent = `Could not load maps/${slug}.json (${err.message}).`;
     }
 }
 
@@ -141,13 +104,9 @@ async function refreshDropdownList() {
         const res = await fetch(`${WORKER_MAPS_URL}?t=${Date.now()}`, { cache: 'no-store' });
         if (res.ok) {
             const payload = await res.json();
-            if (Array.isArray(payload.maps) && payload.maps.length > 0) {
-                slugs = payload.maps;
-            }
+            if (Array.isArray(payload.maps) && payload.maps.length > 0) slugs = payload.maps;
         }
-    } catch (_) {
-        // Keep existing options if Worker is unreachable
-    }
+    } catch (_) {}
 
     const currentSelection = mapSelect.value || activeSlug;
     mapSelect.innerHTML = '';
@@ -157,68 +116,44 @@ async function refreshDropdownList() {
         opt.textContent = slug.replace(/_/g, ' ');
         mapSelect.appendChild(opt);
     });
-
-    if (slugs.includes(currentSelection)) {
-        mapSelect.value = currentSelection;
-    }
+    if (slugs.includes(currentSelection)) mapSelect.value = currentSelection;
     return slugs;
 }
 
-async function initMapDropdown() {
+async function init() {
     const slugs = await refreshDropdownList();
-    const params = new URLSearchParams(location.search);
-    const requested = params.get('map');
+    const requested = new URLSearchParams(location.search).get('map');
     const initial = requested && slugs.includes(requested) ? requested : slugs[0];
 
     mapSelect.value = initial;
     activeSlug = initial;
-    await loadMapBySlug(initial, { silent: false });
-    startPolling();
-}
+    await loadMapBySlug(initial);
 
-function startPolling() {
-    if (pollTimer) clearInterval(pollTimer);
     pollTimer = setInterval(async () => {
-        if (localMode || document.hidden) return;
+        if (document.hidden) return;
         await refreshDropdownList();
         await loadMapBySlug(mapSelect.value || activeSlug, { silent: true });
     }, POLL_INTERVAL_MS);
 }
 
-// Pan & Zoom Events
-viewport.addEventListener('mousedown', e => {
-    isDragging = true;
-    startX = e.clientX - panX;
-    startY = e.clientY - panY;
-});
-
+viewport.addEventListener('mousedown', e => { isDragging = true; startX = e.clientX - panX; startY = e.clientY - panY; });
+window.addEventListener('mouseup', () => { isDragging = false; });
 window.addEventListener('mousemove', e => {
     const rect = viewport.getBoundingClientRect();
     const mx = (e.clientX - rect.left - panX) / scale + originOffsetX;
     const my = (e.clientY - rect.top - panY) / scale + originOffsetY;
-    const tx = Math.floor(mx / TILE_SIZE);
-    const ty = Math.floor(-my / TILE_SIZE);
-    coordsEl.textContent = `X: ${tx}, Y: ${ty}`;
-
+    coordsEl.textContent = `X: ${Math.floor(mx / TILE_SIZE)}, Y: ${Math.floor(-my / TILE_SIZE)}`;
     if (!isDragging) return;
     panX = e.clientX - startX;
     panY = e.clientY - startY;
     updateTransform();
 });
 
-window.addEventListener('mouseup', () => {
-    isDragging = false;
-});
-
 viewport.addEventListener('wheel', e => {
     e.preventDefault();
-    const zoomFactor = e.deltaY < 0 ? 1.12 : 0.89;
-    const newScale = Math.min(Math.max(scale * zoomFactor, 0.1), 4);
-
+    const newScale = Math.min(Math.max(scale * (e.deltaY < 0 ? 1.12 : 0.89), 0.1), 4);
     const rect = viewport.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
     panX = mx - (mx - panX) * (newScale / scale);
     panY = my - (my - panY) * (newScale / scale);
     scale = newScale;
@@ -226,31 +161,14 @@ viewport.addEventListener('wheel', e => {
 }, { passive: false });
 
 mapSelect.addEventListener('change', () => {
-    localMode = false;
     activeSignature = '';
     const slug = mapSelect.value;
     const url = new URL(location.href);
     url.searchParams.set('map', slug);
     history.replaceState(null, '', url);
-    loadMapBySlug(slug, { silent: false });
+    loadMapBySlug(slug);
 });
 
 btnReset.addEventListener('click', centerView);
 
-fileUpload.addEventListener('change', e => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = ev => {
-        try {
-            localMode = true;
-            renderMap(JSON.parse(ev.target.result), { resetView: true, prefix: `Local (${file.name}): ` });
-        } catch (err) {
-            statsEl.textContent = 'Invalid JSON file.';
-        }
-    };
-    reader.readAsText(file);
-    e.target.value = '';
-});
-
-initMapDropdown();
+init();
