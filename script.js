@@ -226,8 +226,9 @@ const btnDraw = document.getElementById('btn-draw');
 const btnClear = document.getElementById('btn-clear');
 const btnAdmin = document.getElementById('btn-admin');
 const adminDialog = document.getElementById('admin-dialog');
-const painted = new Set();
-let rendered = [], drawMode = false, lastCell = null;
+const btnErase = document.getElementById('btn-erase');
+const painted = new Map(); // key -> highlight element
+let rendered = [], paintMode = null, lastCell = null;
 
 function addPaintCell(key) {
     const [x, y] = key.split(',').map(Number);
@@ -235,12 +236,25 @@ function addPaintCell(key) {
     div.className = 'paint-cell';
     div.style.cssText = `left:${x * TILE_SIZE - originOffsetX}px;top:${y * TILE_SIZE - originOffsetY}px;`;
     layerPaint.appendChild(div);
+    painted.set(key, div);
+}
+
+function setPaintMode(mode) {
+    paintMode = mode;
+    btnDraw.classList.toggle('active', mode === 'draw');
+    btnErase.classList.toggle('active', mode === 'erase');
+    viewport.classList.toggle('drawing', !!mode);
+}
+
+function updatePaintUi() {
+    btnErase.hidden = btnClear.hidden = btnAdmin.hidden = !painted.size;
+    if (!painted.size && paintMode === 'erase') setPaintMode('draw');
 }
 
 function drawPaint() {
     layerPaint.innerHTML = '';
-    painted.forEach(addPaintCell);
-    btnClear.hidden = btnAdmin.hidden = !painted.size;
+    [...painted.keys()].forEach(addPaintCell);
+    updatePaintUi();
 }
 
 function clearPaint() {
@@ -257,17 +271,15 @@ function paintAt(e) {
     const steps = Math.max(Math.abs(x - fromX), Math.abs(y - fromY), 1);
     for (let i = 0; i <= steps; i++) { // fill gaps left by fast mouse moves
         const key = `${Math.round(fromX + (x - fromX) * i / steps)},${Math.round(fromY + (y - fromY) * i / steps)}`;
-        if (!painted.has(key)) { painted.add(key); addPaintCell(key); }
+        if (paintMode === 'erase') { painted.get(key)?.remove(); painted.delete(key); }
+        else if (!painted.has(key)) addPaintCell(key);
     }
     lastCell = [x, y];
-    btnClear.hidden = btnAdmin.hidden = false;
+    updatePaintUi();
 }
 
-btnDraw.addEventListener('click', () => {
-    drawMode = !drawMode;
-    btnDraw.classList.toggle('active', drawMode);
-    viewport.classList.toggle('drawing', drawMode);
-});
+btnDraw.addEventListener('click', () => setPaintMode(paintMode === 'draw' ? null : 'draw'));
+btnErase.addEventListener('click', () => setPaintMode(paintMode === 'erase' ? null : 'erase'));
 btnClear.addEventListener('click', clearPaint);
 
 btnAdmin.addEventListener('click', () => {
@@ -295,7 +307,7 @@ adminDialog.addEventListener('close', async () => {
         const res = await fetch(WORKER_MAPS_URL.replace(/maps$/, 'delete'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ map: slug, password: document.getElementById('admin-password').value, cells: [...painted].map(k => k.split(',').map(Number)) })
+            body: JSON.stringify({ map: slug, password: document.getElementById('admin-password').value, cells: [...painted.keys()].map(k => k.split(',').map(Number)) })
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -308,11 +320,11 @@ adminDialog.addEventListener('close', async () => {
 });
 
 viewport.addEventListener('mousedown', e => {
-    if (drawMode && e.button === 0) { e.preventDefault(); lastCell = null; paintAt(e); return; }
+    if (paintMode && e.button === 0) { e.preventDefault(); lastCell = null; paintAt(e); return; }
     e.preventDefault(); isDragging = true; startX = e.clientX - panX; startY = e.clientY - panY; });
 window.addEventListener('mouseup', () => { isDragging = false; lastCell = null; });
 window.addEventListener('mousemove', e => { if (lastCell && e.buttons & 1) paintAt(e); });
-viewport.addEventListener('contextmenu', e => { if (drawMode) e.preventDefault(); });
+viewport.addEventListener('contextmenu', e => { if (paintMode) e.preventDefault(); });
 window.addEventListener('mousemove', e => {
     const rect = viewport.getBoundingClientRect();
     const mx = (e.clientX - rect.left - panX) / scale + originOffsetX;
