@@ -16,6 +16,9 @@
             </select>
             <button id="btn-reset" class="btn">Center View</button>
             <button id="btn-contributors" class="btn">Map Contributors</button>
+            <button id="btn-draw" class="btn">Draw</button>
+            <button id="btn-clear" class="btn" hidden>Clear</button>
+            <button id="btn-admin" class="btn" hidden>Admin</button>
         </div>
         <div id="coords">X: --, Y: --</div>
     </header>
@@ -24,6 +27,7 @@
         <div id="world-canvas">
             <div id="layer-base"></div>
             <div id="layer-top"></div>
+            <div id="layer-paint"></div>
         </div>
     </main>
 
@@ -37,6 +41,15 @@
             <ul id="contributors-list" class="contributors-list"></ul>
         </div>
     </div>
+
+    <dialog id="admin-dialog">
+        <form method="dialog">
+            <p id="admin-summary"></p>
+            <input id="admin-password" class="btn" type="password" placeholder="Admin password">
+            <button class="btn" value="delete">Delete</button>
+            <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        </form>
+    </dialog>
 
     <script src="script.js"></script>
 </body>
