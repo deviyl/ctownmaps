@@ -9,8 +9,11 @@
 <body>
     <header id="toolbar">
         <div class="brand">Christmas Town Map</div>
-        <div id="stats">Loading map data...</div>
+        <div id="stats">Loading maps...</div>
         <div class="controls">
+            <select id="map-select" class="btn" aria-label="Select map">
+                <option value="christmas_town">christmas town</option>
+            </select>
             <label class="btn" for="file-upload">Load Local JSON</label>
             <input type="file" id="file-upload" accept=".json" hidden>
             <button id="btn-reset" class="btn">Center View</button>
