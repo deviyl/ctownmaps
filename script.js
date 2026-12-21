@@ -1,5 +1,6 @@
 const IMG_BASE = 'https://www.torn.com/images/v2/christmas_town/library/';
 const WORKER_MAPS_URL = 'https://ctownmaps.deviyl.workers.dev/maps';
+const CONTRIBUTOR_MIN_BLOCKS = 500;
 const POLL_INTERVAL_MS = 60000;
 const TILE_SIZE = 30;
 
@@ -11,11 +12,17 @@ const statsEl = document.getElementById('stats');
 const coordsEl = document.getElementById('coords');
 const mapSelect = document.getElementById('map-select');
 const btnReset = document.getElementById('btn-reset');
+const btnContributors = document.getElementById('btn-contributors');
+const modal = document.getElementById('contributors-modal');
+const modalTitle = document.getElementById('contributors-title');
+const btnCloseModal = document.getElementById('btn-close-modal');
+const contributorsList = document.getElementById('contributors-list');
 
 let scale = 1, panX = 0, panY = 0;
 let isDragging = false, startX = 0, startY = 0;
 let originOffsetX = 0, originOffsetY = 0, contentWidth = 0, contentHeight = 0;
 let activeSlug = 'christmas_town', activeSignature = '', pollTimer = null;
+let activeContributors = {};
 
 const updateTransform = () => { canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`; };
 
@@ -28,15 +35,74 @@ function centerView() {
     updateTransform();
 }
 
+function normalizeMapPayload(payload) {
+    if (Array.isArray(payload)) {
+        const firstContrib = payload[0] && !Array.isArray(payload[0]) && payload[0].contributors && typeof payload[0].contributors === 'object'
+            ? payload[0].contributors
+            : {};
+        const objects = payload.filter(o => o && typeof o.x === 'number' && typeof o.y === 'number' && o.s);
+        return { contributors: firstContrib, objects };
+    }
+    if (payload && typeof payload === 'object') {
+        return {
+            contributors: payload.contributors && typeof payload.contributors === 'object' ? payload.contributors : {},
+            objects: Array.isArray(payload.objects) ? payload.objects : []
+        };
+    }
+    return { contributors: {}, objects: [] };
+}
+
 const computeSignature = objects => Array.isArray(objects)
     ? `${objects.length}:${objects.map(o => `${o.x}|${o.y}|${o.w}|${o.h}|${o.t}|${o.s}`).sort().join(',')}`
     : '';
 
-function renderMap(objects, { resetView = true } = {}) {
+function renderContributorsModal() {
+    const label = (mapSelect.value || activeSlug).replace(/_/g, ' ');
+    modalTitle.textContent = `Map Contributors — ${label}`;
+    contributorsList.innerHTML = '';
+
+    const entries = Object.entries(activeContributors || {})
+        .map(([id, info]) => ({
+            id,
+            username: info && info.username ? String(info.username) : id,
+            blocks: Number(info && info.blocks) || 0
+        }))
+        .filter(c => c.blocks > CONTRIBUTOR_MIN_BLOCKS)
+        .sort((a, b) => b.blocks - a.blocks);
+
+    if (entries.length === 0) {
+        const li = document.createElement('li');
+        li.textContent = 'No contributors above 500 blocks yet.';
+        contributorsList.appendChild(li);
+        return;
+    }
+
+    entries.forEach(c => {
+        const li = document.createElement('li');
+        const left = document.createElement('span');
+        left.textContent = c.username;
+        const meta = document.createElement('span');
+        meta.className = 'contributor-meta';
+        meta.textContent = `[${c.id}]`;
+        left.appendChild(meta);
+
+        const right = document.createElement('span');
+        right.className = 'contributor-blocks';
+        right.textContent = `${c.blocks.toLocaleString()} blocks`;
+
+        li.append(left, right);
+        contributorsList.appendChild(li);
+    });
+}
+
+function renderMap(payload, { resetView = true } = {}) {
+    const { contributors, objects } = normalizeMapPayload(payload);
+    activeContributors = contributors;
+
     layerBase.innerHTML = '';
     layerTop.innerHTML = '';
 
-    if (!Array.isArray(objects) || objects.length === 0) {
+    if (objects.length === 0) {
         statsEl.textContent = 'No objects found in JSON.';
         contentWidth = contentHeight = 0;
         activeSignature = '0:';
@@ -90,9 +156,10 @@ async function loadMapBySlug(slug, { silent = false } = {}) {
     try {
         const res = await fetch(`./maps/${slug}.json?t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        if (isSameMap && computeSignature(data) === activeSignature) return;
-        renderMap(data, { resetView: !isSameMap });
+        const payload = await res.json();
+        const { objects } = normalizeMapPayload(payload);
+        if (isSameMap && computeSignature(objects) === activeSignature) return;
+        renderMap(payload, { resetView: !isSameMap });
     } catch (err) {
         if (!silent) statsEl.textContent = `Could not load maps/${slug}.json (${err.message}).`;
     }
@@ -170,5 +237,12 @@ mapSelect.addEventListener('change', () => {
 });
 
 btnReset.addEventListener('click', centerView);
+btnContributors.addEventListener('click', () => {
+    renderContributorsModal();
+    modal.classList.remove('hidden');
+});
+btnCloseModal.addEventListener('click', () => modal.classList.add('hidden'));
+modal.addEventListener('click', e => { if (e.target === modal) modal.classList.add('hidden'); });
+window.addEventListener('keydown', e => { if (e.key === 'Escape') modal.classList.add('hidden'); });
 
 init();
