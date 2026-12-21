@@ -239,7 +239,23 @@ function addPaintCell(key) {
     painted.set(key, div);
 }
 
+const btnSmaller = document.getElementById('btn-smaller');
+const btnBigger = document.getElementById('btn-bigger');
+const MAX_BRUSH = 15;
+let brushSize = 3; // tiles per side, always odd so it stays centred
+
+function changeBrush(step) {
+    brushSize = Math.min(Math.max(brushSize + step, 1), MAX_BRUSH);
+    btnSmaller.disabled = brushSize === 1;
+    btnBigger.disabled = brushSize === MAX_BRUSH;
+    btnSmaller.title = btnBigger.title = `Brush: ${brushSize}×${brushSize} tiles`;
+    statsEl.textContent = `Brush: ${brushSize}×${brushSize} tiles`;
+}
+btnSmaller.addEventListener('click', () => changeBrush(-2));
+btnBigger.addEventListener('click', () => changeBrush(2));
+
 function setPaintMode(mode) {
+    btnSmaller.hidden = btnBigger.hidden = !mode;
     paintMode = mode;
     btnDraw.classList.toggle('active', mode === 'draw');
     btnErase.classList.toggle('active', mode === 'erase');
@@ -270,9 +286,16 @@ function paintAt(e) {
     const [fromX, fromY] = lastCell || [x, y];
     const steps = Math.max(Math.abs(x - fromX), Math.abs(y - fromY), 1);
     for (let i = 0; i <= steps; i++) { // fill gaps left by fast mouse moves
-        const key = `${Math.round(fromX + (x - fromX) * i / steps)},${Math.round(fromY + (y - fromY) * i / steps)}`;
-        if (paintMode === 'erase') { painted.get(key)?.remove(); painted.delete(key); }
-        else if (!painted.has(key)) addPaintCell(key);
+        const cx = Math.round(fromX + (x - fromX) * i / steps);
+        const cy = Math.round(fromY + (y - fromY) * i / steps);
+        const half = (brushSize - 1) / 2;
+        for (let dx = -half; dx <= half; dx++) {
+            for (let dy = -half; dy <= half; dy++) {
+                const key = `${cx + dx},${cy + dy}`;
+                if (paintMode === 'erase') { painted.get(key)?.remove(); painted.delete(key); }
+                else if (!painted.has(key)) addPaintCell(key);
+            }
+        }
     }
     lastCell = [x, y];
     updatePaintUi();
