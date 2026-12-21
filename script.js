@@ -1,5 +1,6 @@
 const IMG_BASE = 'https://www.torn.com/images/v2/christmas_town/library/';
 const WORKER_MAPS_URL = 'https://ctownmaps.deviyl.workers.dev/maps';
+const POLL_INTERVAL_MS = 60000;
 const TILE_SIZE = 30;
 
 const viewport = document.getElementById('viewport');
@@ -23,6 +24,11 @@ let originOffsetY = 0;
 let contentWidth = 0;
 let contentHeight = 0;
 
+let activeSlug = 'christmas_town';
+let activeSignature = '';
+let localMode = false;
+let pollTimer = null;
+
 function updateTransform() {
     canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
 }
@@ -38,14 +44,21 @@ function centerView() {
     updateTransform();
 }
 
-function renderMap(objects) {
+function computeSignature(objects) {
+    if (!Array.isArray(objects)) return '';
+    const keys = objects.map(o => `${o.x}|${o.y}|${o.w}|${o.h}|${o.t}|${o.s}`).sort();
+    return `${keys.length}:${keys.join(',')}`;
+}
+
+function renderMap(objects, { resetView = true, prefix = '' } = {}) {
     layerBase.innerHTML = '';
     layerTop.innerHTML = '';
 
     if (!Array.isArray(objects) || objects.length === 0) {
-        statsEl.textContent = 'No objects found in JSON.';
+        statsEl.textContent = `${prefix}No objects found in JSON.`;
         contentWidth = 0;
         contentHeight = 0;
+        activeSignature = '0:';
         return;
     }
 
@@ -88,26 +101,44 @@ function renderMap(objects) {
     layerBase.appendChild(baseFrag);
     layerTop.appendChild(topFrag);
 
-    statsEl.textContent = `${objects.length} objects | ${Math.round(contentWidth / TILE_SIZE)}×${Math.round(contentHeight / TILE_SIZE)} tiles`;
-    centerView();
+    activeSignature = computeSignature(objects);
+    const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    statsEl.textContent = `${prefix}${objects.length} objects | ${Math.round(contentWidth / TILE_SIZE)}×${Math.round(contentHeight / TILE_SIZE)} tiles | updated ${stamp}`;
+
+    if (resetView) centerView();
 }
 
-async function loadMapBySlug(slug) {
-    statsEl.textContent = `Loading maps/${slug}.json...`;
+async function loadMapBySlug(slug, { silent = false } = {}) {
+    if (localMode) return;
+    const isSameMap = slug === activeSlug && activeSignature !== '';
+    activeSlug = slug;
+
+    if (!silent || !isSameMap) {
+        statsEl.textContent = `Loading maps/${slug}.json...`;
+    }
+
     try {
-        const res = await fetch(`./maps/${slug}.json`, { cache: 'no-store' });
+        const res = await fetch(`./maps/${slug}.json?t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        renderMap(data);
+        const nextSig = computeSignature(data);
+
+        if (isSameMap && nextSig === activeSignature) {
+            return;
+        }
+
+        renderMap(data, { resetView: !isSameMap });
     } catch (err) {
-        statsEl.textContent = `Could not load maps/${slug}.json (${err.message}).`;
+        if (!silent) {
+            statsEl.textContent = `Could not load maps/${slug}.json (${err.message}).`;
+        }
     }
 }
 
-async function initMapDropdown() {
+async function refreshDropdownList() {
     let slugs = ['christmas_town', 'torzen_chests'];
     try {
-        const res = await fetch(WORKER_MAPS_URL);
+        const res = await fetch(`${WORKER_MAPS_URL}?t=${Date.now()}`, { cache: 'no-store' });
         if (res.ok) {
             const payload = await res.json();
             if (Array.isArray(payload.maps) && payload.maps.length > 0) {
@@ -115,9 +146,10 @@ async function initMapDropdown() {
             }
         }
     } catch (_) {
-        // Fallback list stays usable if Worker is unreachable
+        // Keep existing options if Worker is unreachable
     }
 
+    const currentSelection = mapSelect.value || activeSlug;
     mapSelect.innerHTML = '';
     slugs.forEach(slug => {
         const opt = document.createElement('option');
@@ -126,12 +158,31 @@ async function initMapDropdown() {
         mapSelect.appendChild(opt);
     });
 
+    if (slugs.includes(currentSelection)) {
+        mapSelect.value = currentSelection;
+    }
+    return slugs;
+}
+
+async function initMapDropdown() {
+    const slugs = await refreshDropdownList();
     const params = new URLSearchParams(location.search);
     const requested = params.get('map');
     const initial = requested && slugs.includes(requested) ? requested : slugs[0];
 
     mapSelect.value = initial;
-    await loadMapBySlug(initial);
+    activeSlug = initial;
+    await loadMapBySlug(initial, { silent: false });
+    startPolling();
+}
+
+function startPolling() {
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = setInterval(async () => {
+        if (localMode || document.hidden) return;
+        await refreshDropdownList();
+        await loadMapBySlug(mapSelect.value || activeSlug, { silent: true });
+    }, POLL_INTERVAL_MS);
 }
 
 // Pan & Zoom Events
@@ -175,11 +226,13 @@ viewport.addEventListener('wheel', e => {
 }, { passive: false });
 
 mapSelect.addEventListener('change', () => {
+    localMode = false;
+    activeSignature = '';
     const slug = mapSelect.value;
     const url = new URL(location.href);
     url.searchParams.set('map', slug);
     history.replaceState(null, '', url);
-    loadMapBySlug(slug);
+    loadMapBySlug(slug, { silent: false });
 });
 
 btnReset.addEventListener('click', centerView);
@@ -190,8 +243,8 @@ fileUpload.addEventListener('change', e => {
     const reader = new FileReader();
     reader.onload = ev => {
         try {
-            renderMap(JSON.parse(ev.target.result));
-            statsEl.textContent = `Local file: ${file.name} | ${statsEl.textContent}`;
+            localMode = true;
+            renderMap(JSON.parse(ev.target.result), { resetView: true, prefix: `Local (${file.name}): ` });
         } catch (err) {
             statsEl.textContent = 'Invalid JSON file.';
         }
