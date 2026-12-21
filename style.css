@@ -196,3 +196,11 @@ body {
     color: #58a6ff;
     font-weight: 600;
 }
+
+#layer-paint { position: absolute; top: 0; left: 0; z-index: 20; pointer-events: none; }
+.paint-cell { position: absolute; width: 30px; height: 30px; background: rgba(255, 45, 85, 0.45); }
+.btn.active { background: #b62350; }
+#viewport.drawing { cursor: crosshair; }
+.ct-tile.doomed { outline: 2px solid #ff2d55; outline-offset: -2px; }
+#admin-dialog { margin: auto; padding: 16px; background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 8px; }
+#admin-dialog p { margin-bottom: 10px; }
