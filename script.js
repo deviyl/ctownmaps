@@ -476,7 +476,9 @@ document.getElementById('btn-reload').addEventListener('click', () => {
     loadMapBySlug(mapSelect.value || activeSlug, { fresh: true });
 });
 document.querySelector('.brand').addEventListener('click', e => {
-    if (e.detail === 3) statsEl.hidden = !statsEl.hidden;
+    if (e.detail !== 3) return;
+    statsEl.hidden = !statsEl.hidden;
+    btnContributors.hidden = statsEl.hidden;
 });
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
