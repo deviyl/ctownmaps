@@ -187,7 +187,10 @@ async function showMap(text, run, resetView) {
     if (moved) tiles.forEach(place);
     drawPaint();
     placeUser();
-    if (resetView) centerView();
+    if (resetView) {
+        if (following && !userMarker.hidden) centerOnUser();
+        else centerView();
+    }
 
     const missing = [...wanted].filter(([key]) => !tiles.has(key));
     for (let i = 0; i < missing.length; i += 1500) {
@@ -444,13 +447,23 @@ viewport.addEventListener('wheel', e => {
     if (following) centerOnUser();
 }, { passive: false });
 
-mapSelect.addEventListener('change', () => {
+function switchMap(slug) {
     clearPaint();
-    const slug = mapSelect.value;
+    mapSelect.value = slug;
     const url = new URL(location.href);
     url.searchParams.set('map', slug);
     history.replaceState(null, '', url);
     loadMapBySlug(slug);
+}
+
+function followToMap() {
+    if (!following || !userPos || painted.size || userPos.slug === activeSlug) return;
+    if ([...mapSelect.options].some(option => option.value === userPos.slug)) switchMap(userPos.slug);
+}
+
+mapSelect.addEventListener('change', () => {
+    setFollow(false);
+    switchMap(mapSelect.value);
 });
 
 btnReset.addEventListener('click', () => { setFollow(false); centerView(); });
@@ -503,6 +516,7 @@ setInterval(() => {
     if (shared === null) return;
     userPos = JSON.parse(shared);
     placeUser();
+    followToMap();
     if (!userPos) youStatus.textContent = 'You: waiting for Torn';
     else if (userPos.slug !== activeSlug) youStatus.textContent = `You: on ${userPos.slug.replace(/_/g, ' ')}`;
     else youStatus.textContent = `You: ${userPos.x}, ${userPos.y}`;
@@ -517,8 +531,9 @@ setFollow(false);
 
 youStatus.addEventListener('click', () => {
     if (following) return setFollow(false);
-    if (userMarker.hidden) return;
+    if (!userPos) return;
     setFollow(true);
     scale = Math.max(scale, 1);
     centerOnUser();
+    followToMap();
 });
