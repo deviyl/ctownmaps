@@ -24,7 +24,20 @@ let originOffsetX = 0, originOffsetY = 0, contentWidth = 0, contentHeight = 0;
 let activeSlug = 'christmas_town', activeSignature = '', pollTimer = null;
 let activeContributors = {};
 
-const updateTransform = () => { canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`; };
+const updateTransform = () => { canvas.style.setProperty('--zoom', scale); canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`; };
+
+// Your position, sent once a second by the userscript.
+const userMarker = document.getElementById('user-marker');
+let userPos = null;
+
+function placeUser() {
+    userMarker.hidden = !userPos || userPos.slug !== activeSlug || !contentWidth;
+    if (userMarker.hidden) return;
+    userMarker.style.left = `${userPos.x * TILE_SIZE - originOffsetX}px`;
+    userMarker.style.top = `${-(userPos.y + 1) * TILE_SIZE - originOffsetY}px`;
+}
+
+window.addEventListener('ct-position', e => { userPos = JSON.parse(e.detail); placeUser(); });
 
 function centerView() {
     const vw = viewport.clientWidth, vh = viewport.clientHeight;
@@ -162,6 +175,7 @@ function renderMap(payload, { resetView = true } = {}) {
     const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     statsEl.textContent = `${objects.length} objects | ${Math.round(contentWidth / TILE_SIZE)}×${Math.round(contentHeight / TILE_SIZE)} tiles | updated ${stamp}`;
     drawPaint();
+    placeUser();
     if (resetView) centerView();
 }
 
