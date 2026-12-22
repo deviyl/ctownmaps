@@ -28,13 +28,22 @@ const updateTransform = () => { canvas.style.setProperty('--zoom', scale); canva
 
 // Your position, sent once a second by the userscript.
 const userMarker = document.getElementById('user-marker');
-let userPos = null;
+let userPos = null, following = false;
 
 function placeUser() {
     userMarker.hidden = !userPos || userPos.slug !== activeSlug || !contentWidth;
     if (userMarker.hidden) return;
     userMarker.style.left = `${userPos.x * TILE_SIZE - originOffsetX}px`;
     userMarker.style.top = `${-(userPos.y + 1) * TILE_SIZE - originOffsetY}px`;
+    userMarker.dataset.gender = userPos.gender || '';
+    if (following) centerOnUser();
+}
+
+function centerOnUser() {
+    if (userMarker.hidden) return;
+    panX = viewport.clientWidth / 2 - (parseFloat(userMarker.style.left) + TILE_SIZE / 2) * scale;
+    panY = viewport.clientHeight / 2 - (parseFloat(userMarker.style.top) + TILE_SIZE / 2) * scale;
+    updateTransform();
 }
 
 
@@ -367,6 +376,7 @@ window.addEventListener('mousemove', e => {
     const my = (e.clientY - rect.top - panY) / scale + originOffsetY;
     coordsEl.textContent = `X: ${Math.floor(mx / TILE_SIZE)}, Y: ${Math.floor(-my / TILE_SIZE)}`;
     if (!isDragging) return;
+    if (following) setFollow(false); // manual panning takes over
     panX = e.clientX - startX;
     panY = e.clientY - startY;
     updateTransform();
@@ -381,6 +391,7 @@ viewport.addEventListener('wheel', e => {
     panY = my - (my - panY) * (newScale / scale);
     scale = newScale;
     updateTransform();
+    if (following) centerOnUser();
 }, { passive: false });
 
 mapSelect.addEventListener('change', () => {
@@ -393,7 +404,7 @@ mapSelect.addEventListener('change', () => {
     loadMapBySlug(slug);
 });
 
-btnReset.addEventListener('click', centerView);
+btnReset.addEventListener('click', () => { setFollow(false); centerView(); });
 btnContributors.addEventListener('click', () => {
     renderContributorsModal();
     modal.classList.remove('hidden');
@@ -420,10 +431,17 @@ setInterval(() => {
     else youStatus.textContent = `You: ${userPos.x}, ${userPos.y}`;
 }, 1000);
 
+function setFollow(on) {
+    following = on;
+    youStatus.classList.toggle('active', on);
+    youStatus.title = on ? 'Following you. Click or drag the map to stop.' : 'Click to follow your icon';
+}
+setFollow(false);
+
 youStatus.addEventListener('click', () => {
+    if (following) return setFollow(false);
     if (userMarker.hidden) return;
-    scale = 1;
-    panX = viewport.clientWidth / 2 - (parseFloat(userMarker.style.left) + TILE_SIZE / 2);
-    panY = viewport.clientHeight / 2 - (parseFloat(userMarker.style.top) + TILE_SIZE / 2);
-    updateTransform();
+    setFollow(true);
+    scale = Math.max(scale, 1); // zoom in if the map is far out
+    centerOnUser();
 });
