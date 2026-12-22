@@ -204,3 +204,9 @@ body {
 .ct-tile.doomed { outline: 2px solid #ff2d55; outline-offset: -2px; }
 #admin-dialog { margin: auto; padding: 16px; background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 8px; }
 #admin-dialog p { margin-bottom: 10px; }
+
+#user-marker { position: absolute; width: 30px; height: 30px; z-index: 30; pointer-events: none; transform: scale(max(1, calc(0.7 / var(--zoom, 1)))); }
+#user-marker svg { width: 100%; height: 100%; display: block; }
+#user-marker .iconBorderPath { fill: #fff; }
+#user-marker .iconPath { fill: #d6006e; }
+#user-marker[hidden] { display: none; }
