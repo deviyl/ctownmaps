@@ -208,5 +208,8 @@ body {
 #user-marker { position: absolute; width: 30px; height: 30px; z-index: 30; pointer-events: none; transform: scale(max(1, calc(0.7 / var(--zoom, 1)))); }
 #user-marker svg { width: 100%; height: 100%; display: block; }
 #user-marker .iconBorderPath { fill: #fff; }
-#user-marker .iconPath { fill: #d6006e; }
+#user-marker .iconPath { fill: #6e7681; }
+#user-marker[data-gender="male"] .iconPath { fill: #1e6fff; }
+#user-marker[data-gender="female"] .iconPath { fill: #ff4fa3; }
+#user-marker[data-gender="enby"] .iconPath { fill: #8b3dff; }
 #user-marker[hidden] { display: none; }
