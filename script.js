@@ -508,30 +508,52 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape') modal.classLis
 
 init();
 
-const youStatus = document.createElement('button');
-youStatus.className = 'btn';
-youStatus.textContent = 'You: userscript not detected';
-coordsEl.before(youStatus);
+const LOCATOR_URL = 'https://greasyfork.org/en/scripts/612312-torn-christmas-town-locator';
+const youWrap = document.createElement('span');
+youWrap.id = 'you-wrap';
+youWrap.innerHTML = '<button id="you-status" class="btn">You: ---, ---</button><span id="you-tip"></span>';
+coordsEl.before(youWrap);
+const youStatus = youWrap.firstChild;
+const youTip = youWrap.lastChild;
 
-setInterval(() => {
+const locatorDialog = document.createElement('dialog');
+locatorDialog.id = 'locator-dialog';
+locatorDialog.innerHTML = `<p>The companion <a href="${LOCATOR_URL}" target="_blank" rel="noopener">locator userscript</a> was not found. If you install the locator userscript, your player icon will inject into the map here as you move around in Torn.</p>
+<p>Note that the userscript only sends your location coordinates through browser storage, so you must be running the script and map in the same location (your icon from PDA will not update to a map on your PC).</p>
+<form method="dialog"><button class="btn">Close</button></form>`;
+document.body.appendChild(locatorDialog);
+
+let locatorFound = false, tipHtml = null;
+
+function showYou(state, tip) {
+    youStatus.classList.toggle('missing', state === 'missing');
+    youStatus.classList.toggle('waiting', state === 'waiting');
+    youStatus.textContent = userPos ? `You: ${userPos.x}, ${userPos.y}` : 'You: ---, ---';
+    if (tip !== tipHtml) youTip.innerHTML = tipHtml = tip;
+}
+
+function updateYou() {
     const shared = document.documentElement.getAttribute('data-ct-position');
-    if (shared === null) return;
+    locatorFound = shared !== null;
+    if (!locatorFound) {
+        showYou('missing', `Locator Userscript Not Found<br><a href="${LOCATOR_URL}" target="_blank" rel="noopener">Download Locator Script</a>`);
+        return;
+    }
     userPos = JSON.parse(shared);
     placeUser();
     followToMap();
-    if (!userPos) youStatus.textContent = 'You: waiting for Torn';
-    else if (userPos.slug !== activeSlug) youStatus.textContent = `You: on ${userPos.slug.replace(/_/g, ' ')}`;
-    else youStatus.textContent = `You: ${userPos.x}, ${userPos.y}`;
-}, 1000);
+    if (!userPos) showYou('waiting', 'Waiting for Torn');
+    else if (userPos.slug !== activeSlug) showYou('', `You are on ${userPos.slug.replace(/[^a-z0-9]+/g, ' ')}`);
+    else showYou('', following ? 'Following you. Click or drag the map to stop.' : 'Click to follow your icon');
+}
 
 function setFollow(on) {
     following = on;
     youStatus.classList.toggle('active', on);
-    youStatus.title = on ? 'Following you. Click or drag the map to stop.' : 'Click to follow your icon';
 }
-setFollow(false);
 
 youStatus.addEventListener('click', () => {
+    if (!locatorFound) return locatorDialog.showModal();
     if (following) return setFollow(false);
     if (!userPos) return;
     setFollow(true);
@@ -539,3 +561,8 @@ youStatus.addEventListener('click', () => {
     centerOnUser();
     followToMap();
 });
+
+setTimeout(() => {
+    updateYou();
+    setInterval(updateYou, 1000);
+}, 1500);
