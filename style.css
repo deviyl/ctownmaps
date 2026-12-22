@@ -217,3 +217,14 @@ body {
 
 .brand { user-select: none; cursor: default; }
 #stats[hidden] { display: none; }
+
+#you-wrap { position: relative; display: inline-block; }
+#you-status { width: 19ch; font-family: monospace; white-space: nowrap; }
+#you-status.missing { animation: you-flash 1s ease-in-out infinite; }
+#you-status.waiting { animation: you-flash 2s ease-in-out infinite; }
+@keyframes you-flash { 50% { background-color: #b62324; border-color: #ff7b72; } }
+#you-tip { display: none; position: absolute; top: 100%; right: 0; z-index: 100; white-space: nowrap; padding: 8px 10px; background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; font-size: 12px; }
+#you-wrap:hover #you-tip:not(:empty), #you-wrap:focus-within #you-tip:not(:empty) { display: block; }
+#you-tip a, #locator-dialog a { color: #58a6ff; }
+#locator-dialog { margin: auto; max-width: 360px; padding: 16px; background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 8px; line-height: 1.5; }
+#locator-dialog p { margin-bottom: 10px; }
