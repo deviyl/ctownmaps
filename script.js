@@ -1,230 +1,568 @@
-* {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
+const IMG_BASE = 'https://www.torn.com/images/v2/christmas_town/library/';
+const WORKER_MAPS_URL = 'https://ctownmaps.deviyl.workers.dev/maps';
+const CONTRIBUTOR_MIN_BLOCKS = 10000;
+const POLL_INTERVAL_MS = 60000;
+const TILE_SIZE = 30;
+
+const viewport = document.getElementById('viewport');
+const canvas = document.getElementById('world-canvas');
+const layerBase = document.getElementById('layer-base');
+const layerTop = document.getElementById('layer-top');
+const statsEl = document.getElementById('stats');
+const coordsEl = document.getElementById('coords');
+const mapSelect = document.getElementById('map-select');
+const btnReset = document.getElementById('btn-reset');
+const btnContributors = document.getElementById('btn-contributors');
+const modal = document.getElementById('contributors-modal');
+const modalTitle = document.getElementById('contributors-title');
+const btnCloseModal = document.getElementById('btn-close-modal');
+const contributorsList = document.getElementById('contributors-list');
+
+let scale = 1, panX = 0, panY = 0;
+let isDragging = false, startX = 0, startY = 0;
+let originOffsetX = 0, originOffsetY = 0, contentWidth = 0, contentHeight = 0;
+let activeSlug = 'christmas_town', pollTimer = null;
+let activeContributors = {};
+
+const updateTransform = () => { canvas.style.setProperty('--zoom', scale); canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`; };
+
+const userMarker = document.getElementById('user-marker');
+let userPos = null, following = false;
+
+function placeUser() {
+    userMarker.hidden = !userPos || userPos.slug !== activeSlug || !contentWidth;
+    if (userMarker.hidden) return;
+    userMarker.style.left = `${userPos.x * TILE_SIZE - originOffsetX}px`;
+    userMarker.style.top = `${-userPos.y * TILE_SIZE - originOffsetY}px`;
+    userMarker.dataset.gender = userPos.gender || '';
+    if (following) centerOnUser();
 }
 
-body {
-    background-color: #0d1117;
-    color: #e6edf3;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
-    overflow: hidden;
-    height: 100vh;
-    display: flex;
-    flex-direction: column;
+function centerOnUser() {
+    if (userMarker.hidden) return;
+    panX = viewport.clientWidth / 2 - (parseFloat(userMarker.style.left) + TILE_SIZE / 2) * scale;
+    panY = viewport.clientHeight / 2 - (parseFloat(userMarker.style.top) + TILE_SIZE / 2) * scale;
+    updateTransform();
 }
 
-#toolbar {
-    height: 44px;
-    background-color: #161b22;
-    border-bottom: 1px solid #30363d;
-    display: flex;
-    align-items: center;
-    padding: 0 16px;
-    gap: 16px;
-    z-index: 100;
-    font-size: 13px;
+
+function centerView() {
+    const vw = viewport.clientWidth, vh = viewport.clientHeight;
+    if (!contentWidth || !contentHeight) return;
+    scale = Math.min(vw / contentWidth, vh / contentHeight, 1) * 0.9;
+    panX = (vw - contentWidth * scale) / 2;
+    panY = (vh - contentHeight * scale) / 2;
+    updateTransform();
 }
 
-.brand {
-    font-weight: 700;
-    color: #39d353;
+function normalizeMapPayload(payload) {
+    if (Array.isArray(payload)) {
+        const firstContrib = payload[0] && !Array.isArray(payload[0]) && payload[0].contributors && typeof payload[0].contributors === 'object'
+            ? payload[0].contributors
+            : {};
+        const objects = payload.filter(o => o && typeof o.x === 'number' && typeof o.y === 'number' && o.s);
+        return { contributors: firstContrib, objects };
+    }
+    if (payload && Array.isArray(payload.tiles)) {
+        const objects = payload.objects.map(([x, y, i]) => {
+            const [s, w, h, t] = payload.tiles[i];
+            return { x: Math.round(x * TILE_SIZE), y: Math.round(y * TILE_SIZE), w, h, t, s };
+        });
+        return { contributors: payload.contributors || {}, objects };
+    }
+    if (payload && typeof payload === 'object') {
+        return {
+            contributors: payload.contributors && typeof payload.contributors === 'object' ? payload.contributors : {},
+            objects: Array.isArray(payload.objects) ? payload.objects : []
+        };
+    }
+    return { contributors: {}, objects: [] };
 }
 
-#stats {
-    color: #8b949e;
-    flex: 1;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+function renderContributorsModal() {
+    const label = (mapSelect.value || activeSlug).replace(/_/g, ' ');
+    modalTitle.textContent = `Map Contributors — ${label}`;
+    contributorsList.innerHTML = '';
+
+    const entries = Object.entries(activeContributors || {})
+        .map(([id, info]) => ({
+            id,
+            username: info && info.username ? String(info.username) : id,
+            blocks: Number(info && info.blocks) || 0
+        }))
+        .filter(c => c.blocks > CONTRIBUTOR_MIN_BLOCKS)
+        .sort((a, b) => b.blocks - a.blocks);
+
+    if (entries.length === 0) {
+        const li = document.createElement('li');
+        const formattedThreshold = CONTRIBUTOR_MIN_BLOCKS.toLocaleString();
+        li.textContent = `No contributors above ${formattedThreshold} blocks yet.`;
+        contributorsList.appendChild(li);
+        return;
+    }
+
+    entries.forEach(c => {
+        const li = document.createElement('li');
+
+        const link = document.createElement('a');
+        link.className = 'contributor-link';
+        link.href = `https://www.torn.com/profiles.php?XID=${encodeURIComponent(c.id)}`;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = c.username;
+
+        const meta = document.createElement('span');
+        meta.className = 'contributor-meta';
+        meta.textContent = `[${c.id}]`;
+        link.appendChild(meta);
+
+        const right = document.createElement('span');
+        right.className = 'contributor-blocks';
+        right.textContent = `${c.blocks.toLocaleString()} blocks`;
+
+        li.append(link, right);
+        contributorsList.appendChild(li);
+    });
 }
 
-.controls {
-    margin-left: auto;
-    display: flex;
-    gap: 8px;
+const tiles = new Map();
+let loadedText = '', loadRun = 0, busy = 0;
+const loadingEl = document.getElementById('loading');
+const say = text => { loadingEl.textContent = text; };
+const tick = () => new Promise(resolve => setTimeout(resolve));
+
+function openCache(mode, action) {
+    return new Promise(resolve => {
+        try {
+            const open = indexedDB.open('ctownmaps', 1);
+            open.onupgradeneeded = () => open.result.createObjectStore('maps');
+            open.onerror = () => resolve(null);
+            open.onsuccess = () => {
+                const tx = open.result.transaction('maps', mode);
+                const request = action(tx.objectStore('maps'));
+                tx.oncomplete = () => { open.result.close(); resolve(request.result); };
+                tx.onabort = () => { open.result.close(); resolve(null); };
+            };
+        } catch (_) { resolve(null); }
+    });
 }
 
-.btn {
-    background-color: #21262d;
-    color: #e6edf3;
-    border: 1px solid #30363d;
-    border-radius: 4px;
-    padding: 4px 10px;
-    cursor: pointer;
-    font-size: 12px;
+function clearTiles() {
+    layerBase.innerHTML = '';
+    layerTop.innerHTML = '';
+    tiles.clear();
+    loadedText = '';
+    contentWidth = contentHeight = 0;
+    placeUser();
 }
 
-.btn:hover {
-    background-color: #30363d;
+async function showMap(text, run, resetView) {
+    const { contributors, objects } = normalizeMapPayload(JSON.parse(text));
+    activeContributors = contributors;
+    const wanted = new Map(objects.map(o => [`${o.x}|${o.y}|${o.w}|${o.h}|${o.t}|${o.s}`, o]));
+    tiles.forEach((tile, key) => {
+        if (!wanted.has(key)) { tile.div.remove(); tiles.delete(key); }
+    });
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    wanted.forEach(o => {
+        minX = Math.min(minX, o.x); maxX = Math.max(maxX, o.x + o.w);
+        minY = Math.min(minY, o.y); maxY = Math.max(maxY, o.y + o.h);
+    });
+    if (!wanted.size) minX = maxX = minY = maxY = 0;
+
+    const moved = minX !== originOffsetX || minY !== originOffsetY;
+    if (moved && !resetView) {
+        panX += (minX - originOffsetX) * scale;
+        panY += (minY - originOffsetY) * scale;
+        updateTransform();
+    }
+    originOffsetX = minX;
+    originOffsetY = minY;
+    contentWidth = maxX - minX;
+    contentHeight = maxY - minY;
+    const place = ({ o, div }) => {
+        div.style.cssText = `left:${o.x - minX}px;top:${o.y - minY}px;width:${o.w}px;height:${o.h}px;`;
+    };
+    if (moved) tiles.forEach(place);
+    drawPaint();
+    placeUser();
+    if (resetView) {
+        if (following && !userMarker.hidden) centerOnUser();
+        else centerView();
+    }
+
+    const missing = [...wanted].filter(([key]) => !tiles.has(key));
+    for (let i = 0; i < missing.length; i += 1500) {
+        const baseFrag = document.createDocumentFragment();
+        const topFrag = document.createDocumentFragment();
+        missing.slice(i, i + 1500).forEach(([key, o]) => {
+            const div = document.createElement('div');
+            div.className = 'ct-tile';
+            const img = document.createElement('img');
+            img.loading = 'lazy';
+            img.draggable = false;
+            img.src = o.s.startsWith('http') ? o.s : o.s.startsWith('/') ? `https://www.torn.com${o.s}` : `${IMG_BASE}${encodeURI(o.s)}`;
+            div.appendChild(img);
+            const tile = { o, div };
+            place(tile);
+            tiles.set(key, tile);
+            (o.t === 1 ? topFrag : baseFrag).appendChild(div);
+        });
+        layerBase.appendChild(baseFrag);
+        layerTop.appendChild(topFrag);
+        say(`Loading... ${Math.min(100, Math.round((i + 1500) / missing.length * 100))}%`);
+        await tick();
+        if (run !== loadRun) return false;
+    }
+
+    loadedText = text;
+    const stamp = new Date().toLocaleTimeString();
+    statsEl.textContent = `${tiles.size} objects | ${Math.round(contentWidth / TILE_SIZE)}×${Math.round(contentHeight / TILE_SIZE)} tiles | updated ${stamp}`;
+    return true;
 }
 
-#coords {
-    min-width: 110px;
-    text-align: right;
-    font-family: monospace;
-    color: #58a6ff;
+async function loadMapBySlug(slug, { fresh = false, silent = false } = {}) {
+    const run = ++loadRun;
+    busy++;
+    try {
+        if (fresh || slug !== activeSlug || !loadedText) {
+            activeSlug = slug;
+            clearTiles();
+            say('Loading...');
+            if (fresh) await openCache('readwrite', store => store.delete(slug));
+            const cached = fresh ? null : await openCache('readonly', store => store.get(slug));
+            if (run !== loadRun) return;
+            if (cached) await showMap(cached, run, true);
+        }
+        if (run !== loadRun) return;
+        const res = await fetch(`./maps/${slug}.json`, { cache: fresh ? 'reload' : 'no-cache' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        if (run !== loadRun) return;
+        if (text !== loadedText && await showMap(text, run, !tiles.size)) {
+            await openCache('readwrite', store => store.put(text, slug));
+        }
+        if (run === loadRun) say('');
+    } catch (err) {
+        if (run === loadRun) say(silent || tiles.size ? '' : `Could not load the map (${err.message}).`);
+    } finally {
+        busy--;
+    }
 }
 
-#viewport {
-    flex: 1;
-    position: relative;
-    overflow: hidden;
-    cursor: grab;
-    background-color: #e8eff5;
+async function refreshDropdownList() {
+    let slugs = ['christmas_town', 'torzen_chests'];
+    try {
+        const res = await fetch(`${WORKER_MAPS_URL}?t=${Date.now()}`, { cache: 'no-store' });
+        if (res.ok) {
+            const payload = await res.json();
+            if (Array.isArray(payload.maps) && payload.maps.length > 0) slugs = payload.maps;
+        }
+    } catch (_) {}
+
+    const currentSelection = mapSelect.value || activeSlug;
+    mapSelect.innerHTML = '';
+    slugs.forEach(slug => {
+        const opt = document.createElement('option');
+        opt.value = slug;
+        opt.textContent = slug.replace(/_/g, ' ');
+        mapSelect.appendChild(opt);
+    });
+    if (slugs.includes(currentSelection)) mapSelect.value = currentSelection;
+    return slugs;
 }
 
-#viewport:active {
-    cursor: grabbing;
+async function init() {
+    const slugs = await refreshDropdownList();
+    const requested = new URLSearchParams(location.search).get('map');
+    const initial = requested && slugs.includes(requested) ? requested : slugs[0];
+
+    mapSelect.value = initial;
+    activeSlug = initial;
+    await loadMapBySlug(initial);
+
+    pollTimer = setInterval(async () => {
+        if (document.hidden || painted.size || busy) return;
+        await refreshDropdownList();
+        await loadMapBySlug(mapSelect.value || activeSlug, { silent: true });
+    }, POLL_INTERVAL_MS);
 }
 
-#world-canvas {
-    position: absolute;
-    top: 0;
-    left: 0;
-    transform-origin: 0 0;
+const layerPaint = document.getElementById('layer-paint');
+const btnDraw = document.getElementById('btn-draw');
+const btnClear = document.getElementById('btn-clear');
+const btnAdmin = document.getElementById('btn-admin');
+const adminDialog = document.getElementById('admin-dialog');
+const btnErase = document.getElementById('btn-erase');
+const painted = new Map();
+let paintMode = null, lastCell = null;
+
+function addPaintCell(key) {
+    const [x, y] = key.split(',').map(Number);
+    const div = document.createElement('div');
+    div.className = 'paint-cell';
+    div.style.cssText = `left:${x * TILE_SIZE - originOffsetX}px;top:${y * TILE_SIZE - originOffsetY}px;`;
+    layerPaint.appendChild(div);
+    painted.set(key, div);
 }
 
-.ct-tile {
-    position: absolute;
-    pointer-events: none;
-    user-select: none;
+const btnSmaller = document.getElementById('btn-smaller');
+const btnBigger = document.getElementById('btn-bigger');
+const MAX_BRUSH = 15;
+let brushSize = 3;
+
+function changeBrush(step) {
+    brushSize = Math.min(Math.max(brushSize + step, 1), MAX_BRUSH);
+    btnSmaller.disabled = brushSize === 1;
+    btnBigger.disabled = brushSize === MAX_BRUSH;
+    btnSmaller.title = btnBigger.title = `Brush: ${brushSize}×${brushSize} tiles`;
+    say(`Brush: ${brushSize}×${brushSize} tiles`);
+}
+btnSmaller.addEventListener('click', () => changeBrush(-2));
+btnBigger.addEventListener('click', () => changeBrush(2));
+
+function setPaintMode(mode) {
+    btnSmaller.hidden = btnBigger.hidden = !mode;
+    paintMode = mode;
+    btnDraw.classList.toggle('active', mode === 'draw');
+    btnErase.classList.toggle('active', mode === 'erase');
+    viewport.classList.toggle('drawing', !!mode);
 }
 
-.ct-tile img {
-    width: 100%;
-    height: 100%;
-    display: block;
+function updatePaintUi() {
+    btnErase.hidden = btnClear.hidden = btnAdmin.hidden = !painted.size;
+    if (!painted.size && paintMode === 'erase') setPaintMode('draw');
 }
 
-#layer-top {
-    position: relative;
-    z-index: 10;
+function drawPaint() {
+    layerPaint.innerHTML = '';
+    [...painted.keys()].forEach(addPaintCell);
+    updatePaintUi();
 }
 
-.modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(1, 4, 9, 0.72);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 999;
+function clearPaint() {
+    painted.clear();
+    tiles.forEach(r => r.div.classList.remove('doomed'));
+    drawPaint();
 }
 
-.modal-backdrop.hidden {
-    display: none;
+function paintAt(e) {
+    const rect = viewport.getBoundingClientRect();
+    const x = Math.floor(((e.clientX - rect.left - panX) / scale + originOffsetX) / TILE_SIZE);
+    const y = Math.floor(((e.clientY - rect.top - panY) / scale + originOffsetY) / TILE_SIZE);
+    const [fromX, fromY] = lastCell || [x, y];
+    const steps = Math.max(Math.abs(x - fromX), Math.abs(y - fromY), 1);
+    for (let i = 0; i <= steps; i++) {
+        const cx = Math.round(fromX + (x - fromX) * i / steps);
+        const cy = Math.round(fromY + (y - fromY) * i / steps);
+        const half = (brushSize - 1) / 2;
+        for (let dx = -half; dx <= half; dx++) {
+            for (let dy = -half; dy <= half; dy++) {
+                const key = `${cx + dx},${cy + dy}`;
+                if (paintMode === 'erase') { painted.get(key)?.remove(); painted.delete(key); }
+                else if (!painted.has(key)) addPaintCell(key);
+            }
+        }
+    }
+    lastCell = [x, y];
+    updatePaintUi();
 }
 
-.modal-card {
-    width: min(420px, calc(100vw - 32px));
-    max-height: 75vh;
-    background: #161b22;
-    border: 1px solid #30363d;
-    border-radius: 8px;
-    padding: 16px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+btnDraw.addEventListener('click', () => setPaintMode(paintMode === 'draw' ? null : 'draw'));
+btnErase.addEventListener('click', () => setPaintMode(paintMode === 'erase' ? null : 'erase'));
+btnClear.addEventListener('click', clearPaint);
+
+btnAdmin.addEventListener('click', () => {
+    const doomed = [...tiles.values()].filter(({ o }) => {
+        for (let x = Math.floor(o.x / TILE_SIZE); x * TILE_SIZE < o.x + o.w; x++)
+            for (let y = Math.floor(o.y / TILE_SIZE); y * TILE_SIZE < o.y + o.h; y++)
+                if (painted.has(`${x},${y}`)) return true;
+        return false;
+    });
+    doomed.forEach(r => r.div.classList.add('doomed'));
+    document.getElementById('admin-summary').textContent = `Delete ${doomed.length} objects (outlined in red)?`;
+    const passwordInput = document.getElementById('admin-password');
+    passwordInput.value = '';
+    passwordInput.hidden = !!savedPassword();
+    adminDialog.returnValue = '';
+    adminDialog.showModal();
+});
+
+adminDialog.addEventListener('close', async () => {
+    if (adminDialog.returnValue !== 'delete') {
+        tiles.forEach(r => r.div.classList.remove('doomed'));
+        return;
+    }
+    const slug = activeSlug;
+    say('Deleting...');
+    const password = savedPassword() || document.getElementById('admin-password').value;
+    try {
+        const res = await fetch(WORKER_MAPS_URL.replace(/maps$/, 'delete'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ map: slug, password, cells: [...painted.keys()].map(k => k.split(',').map(Number)) })
+        });
+        const data = await res.json();
+        if (res.status === 401) savePassword('');
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        savePassword(password);
+        tiles.forEach((tile, key) => {
+            if (tile.div.classList.contains('doomed')) { tile.div.remove(); tiles.delete(key); }
+        });
+        clearPaint();
+        say('Deleted. The site catches up in a minute or two.');
+    } catch (err) {
+        say(`Delete failed: ${err.message}`);
+    }
+});
+
+viewport.addEventListener('mousedown', e => {
+    if (paintMode && e.button === 0) { e.preventDefault(); lastCell = null; paintAt(e); return; }
+    e.preventDefault(); isDragging = true; startX = e.clientX - panX; startY = e.clientY - panY; });
+window.addEventListener('mouseup', () => { isDragging = false; lastCell = null; });
+window.addEventListener('mousemove', e => { if (lastCell && e.buttons & 1) paintAt(e); });
+viewport.addEventListener('contextmenu', e => { if (paintMode) e.preventDefault(); });
+window.addEventListener('mousemove', e => {
+    const rect = viewport.getBoundingClientRect();
+    const mx = (e.clientX - rect.left - panX) / scale + originOffsetX;
+    const my = (e.clientY - rect.top - panY) / scale + originOffsetY;
+    coordsEl.textContent = `X: ${Math.floor(mx / TILE_SIZE)}, Y: ${-Math.floor(my / TILE_SIZE)}`;
+    if (!isDragging) return;
+    if (following) setFollow(false);
+    panX = e.clientX - startX;
+    panY = e.clientY - startY;
+    updateTransform();
+});
+
+viewport.addEventListener('wheel', e => {
+    e.preventDefault();
+    const newScale = Math.min(Math.max(scale * (e.deltaY < 0 ? 1.12 : 0.89), 0.1), 4);
+    const rect = viewport.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    panX = mx - (mx - panX) * (newScale / scale);
+    panY = my - (my - panY) * (newScale / scale);
+    scale = newScale;
+    updateTransform();
+    if (following) centerOnUser();
+}, { passive: false });
+
+function switchMap(slug) {
+    clearPaint();
+    mapSelect.value = slug;
+    const url = new URL(location.href);
+    url.searchParams.set('map', slug);
+    history.replaceState(null, '', url);
+    loadMapBySlug(slug);
 }
 
-.modal-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+function followToMap() {
+    if (!following || !userPos || painted.size || userPos.slug === activeSlug) return;
+    if ([...mapSelect.options].some(option => option.value === userPos.slug)) switchMap(userPos.slug);
 }
 
-.modal-header h2 {
-    font-size: 15px;
-    color: #39d353;
+mapSelect.addEventListener('change', () => {
+    setFollow(false);
+    switchMap(mapSelect.value);
+});
+
+btnReset.addEventListener('click', () => { setFollow(false); centerView(); });
+btnContributors.addEventListener('click', () => {
+    renderContributorsModal();
+    modal.classList.remove('hidden');
+});
+document.getElementById('btn-reload').addEventListener('click', () => {
+    clearPaint();
+    loadMapBySlug(mapSelect.value || activeSlug, { fresh: true });
+});
+document.querySelector('.brand').addEventListener('click', e => {
+    if (e.detail !== 3) return;
+    statsEl.hidden = !statsEl.hidden;
+    btnContributors.hidden = statsEl.hidden;
+});
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const PASSWORD_KEY = 'ct_admin';
+function savedPassword() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(PASSWORD_KEY));
+        if (saved && saved.expires > Date.now()) return saved.value;
+        localStorage.removeItem(PASSWORD_KEY);
+    } catch (_) {}
+    return '';
+}
+function savePassword(value) {
+    try {
+        if (value) localStorage.setItem(PASSWORD_KEY, JSON.stringify({ value, expires: Date.now() + WEEK_MS }));
+        else localStorage.removeItem(PASSWORD_KEY);
+    } catch (_) {}
+}
+document.cookie = `ct_admin=; max-age=0; path=${location.pathname.replace(/[^/]*$/, '')}`;
+const renewPassword = () => { if (savedPassword()) savePassword(savedPassword()); };
+renewPassword();
+window.addEventListener('pointerdown', renewPassword);
+
+btnCloseModal.addEventListener('click', () => modal.classList.add('hidden'));
+modal.addEventListener('click', e => { if (e.target === modal) modal.classList.add('hidden'); });
+window.addEventListener('keydown', e => { if (e.key === 'Escape') modal.classList.add('hidden'); });
+
+init();
+
+const LOCATOR_URL = 'https://greasyfork.org/en/scripts/612312-torn-christmas-town-locator';
+const youWrap = document.createElement('span');
+youWrap.id = 'you-wrap';
+youWrap.innerHTML = '<button id="you-status" class="btn">You: ---, ---</button><span id="you-tip"></span>';
+coordsEl.before(youWrap);
+const youStatus = youWrap.firstChild;
+const youTip = youWrap.lastChild;
+
+const locatorDialog = document.createElement('dialog');
+locatorDialog.id = 'locator-dialog';
+locatorDialog.innerHTML = `<p>The companion <a href="${LOCATOR_URL}" target="_blank" rel="noopener">locator userscript</a> was not found. If you install the locator userscript, your player icon will inject into the map here as you move around in Torn.</p>
+<p>Note that the userscript only sends your location coordinates through browser storage, so you must be running the script and map in the same location (your icon from PDA will not update to a map on your PC).</p>
+<form method="dialog"><button class="btn">Close</button></form>`;
+document.body.appendChild(locatorDialog);
+
+let locatorFound = false, tipHtml = null;
+
+function showYou(state, tip) {
+    youStatus.classList.toggle('missing', state === 'missing');
+    youStatus.classList.toggle('waiting', state === 'waiting');
+    youStatus.textContent = userPos ? `You: ${userPos.x}, ${userPos.y}` : 'You: ---, ---';
+    if (tip !== tipHtml) youTip.innerHTML = tipHtml = tip;
 }
 
-.modal-close {
-    background: transparent;
-    border: none;
-    color: #8b949e;
-    font-size: 20px;
-    line-height: 1;
-    cursor: pointer;
-    padding: 0 4px;
+function updateYou() {
+    const shared = document.documentElement.getAttribute('data-ct-position');
+    locatorFound = shared !== null;
+    if (!locatorFound) {
+        showYou('missing', `Locator Userscript Not Found<br><a href="${LOCATOR_URL}" target="_blank" rel="noopener">Download Locator Script</a>`);
+        return;
+    }
+    userPos = JSON.parse(shared);
+    placeUser();
+    followToMap();
+    if (!userPos) showYou('waiting', 'Waiting for Torn');
+    else if (userPos.slug !== activeSlug) showYou('', `You are on ${userPos.slug.replace(/[^a-z0-9]+/g, ' ')}`);
+    else showYou('', following ? 'Following you. Click or drag the map to stop.' : 'Click to follow your icon');
 }
 
-.modal-close:hover {
-    color: #e6edf3;
+function setFollow(on) {
+    following = on;
+    youStatus.classList.toggle('active', on);
 }
 
-.modal-note {
-    font-size: 12px;
-    color: #8b949e;
-}
+youStatus.addEventListener('click', () => {
+    if (!locatorFound) return locatorDialog.showModal();
+    if (following) return setFollow(false);
+    if (!userPos) return;
+    setFollow(true);
+    scale = Math.max(scale, 1);
+    centerOnUser();
+    followToMap();
+});
 
-.contributors-list {
-    list-style: none;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.contributors-list li {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 8px 10px;
-    background: #0d1117;
-    border: 1px solid #21262d;
-    border-radius: 4px;
-    font-size: 12px;
-}
-
-.contributor-link {
-    color: #e6edf3;
-    text-decoration: none;
-}
-
-.contributor-link:hover {
-    text-decoration: underline;
-    color: #58a6ff;
-}
-
-.contributor-meta {
-    color: #8b949e;
-    margin-left: 6px;
-}
-
-.contributor-blocks {
-    color: #58a6ff;
-    font-weight: 600;
-}
-
-#layer-paint { position: absolute; top: 0; left: 0; z-index: 20; pointer-events: none; }
-.paint-cell { position: absolute; width: 30px; height: 30px; background: rgba(255, 45, 85, 0.45); }
-.btn.active { background: #b62350; }
-#viewport.drawing { cursor: crosshair; }
-.ct-tile.doomed { outline: 2px solid #ff2d55; outline-offset: -2px; }
-#admin-dialog { margin: auto; padding: 16px; background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 8px; }
-#admin-dialog p { margin-bottom: 10px; }
-
-#user-marker { position: absolute; width: 30px; height: 30px; z-index: 30; pointer-events: none; transform: scale(max(1, calc(0.7 / var(--zoom, 1)))); }
-#user-marker svg { width: 100%; height: 100%; display: block; }
-#user-marker .iconBorderPath { fill: #fff; }
-#user-marker .iconPath { fill: #6e7681; }
-#user-marker[data-gender="male"] .iconPath { fill: #1e6fff; }
-#user-marker[data-gender="female"] .iconPath { fill: #ff4fa3; }
-#user-marker[data-gender="enby"] .iconPath { fill: #8b3dff; }
-#user-marker[hidden] { display: none; }
-
-.brand { user-select: none; cursor: default; }
-#stats[hidden] { display: none; }
-
-#you-wrap { position: relative; display: inline-block; }
-#you-status { width: 19ch; font-family: monospace; white-space: nowrap; }
-#you-status.missing { animation: you-flash 1s ease-in-out infinite; }
-#you-status.waiting { animation: you-flash 2s ease-in-out infinite; }
-@keyframes you-flash { 50% { background-color: #b62324; border-color: #ff7b72; } }
-#you-tip { display: none; position: absolute; top: 100%; right: 0; z-index: 100; white-space: nowrap; padding: 8px 10px; background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; font-size: 12px; }
-#you-wrap:hover #you-tip:not(:empty), #you-wrap:focus-within #you-tip:not(:empty) { display: block; }
-#you-tip a, #locator-dialog a { color: #58a6ff; }
-#locator-dialog { margin: auto; max-width: 360px; padding: 16px; background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 8px; line-height: 1.5; }
-#locator-dialog p { margin-bottom: 10px; }
+setTimeout(() => {
+    updateYou();
+    setInterval(updateYou, 1000);
+}, 1500);
