@@ -29,7 +29,31 @@ const updateTransform = () => { canvas.style.setProperty('--zoom', scale); canva
 const userMarker = document.getElementById('user-marker');
 let userPos = null, following = false;
 
+const giftLayer = document.createElement('div');
+giftLayer.id = 'layer-gifts';
+canvas.appendChild(giftLayer);
+let giftsShown = '';
+
+function placeGifts() {
+    const shared = document.documentElement.getAttribute('data-ct-gifts') || '[]';
+    const key = `${shared}|${activeSlug}|${originOffsetX}|${originOffsetY}|${!!contentWidth}`;
+    if (key === giftsShown) return;
+    giftsShown = key;
+    giftLayer.innerHTML = '';
+    if (!contentWidth) return;
+    JSON.parse(shared).filter(g => g.slug === activeSlug).forEach(g => {
+        const img = document.createElement('img');
+        img.className = 'gift-marker';
+        img.alt = 'Mystery Gift';
+        img.src = new URL(g.src, 'https://www.torn.com').href;
+        img.style.left = `${g.x - originOffsetX}px`;
+        img.style.top = `${g.y - originOffsetY}px`;
+        giftLayer.appendChild(img);
+    });
+}
+
 function placeUser() {
+    placeGifts();
     userMarker.hidden = !userPos || userPos.slug !== activeSlug || !contentWidth;
     if (userMarker.hidden) return;
     userMarker.style.left = `${userPos.x * TILE_SIZE - originOffsetX}px`;
