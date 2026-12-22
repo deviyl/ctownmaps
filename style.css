@@ -213,3 +213,6 @@ body {
 #user-marker[data-gender="female"] .iconPath { fill: #ff4fa3; }
 #user-marker[data-gender="enby"] .iconPath { fill: #8b3dff; }
 #user-marker[hidden] { display: none; }
+
+.brand { user-select: none; cursor: default; }
+#stats[hidden] { display: none; }
