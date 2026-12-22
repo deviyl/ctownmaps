@@ -33,7 +33,7 @@ function placeUser() {
     userMarker.hidden = !userPos || userPos.slug !== activeSlug || !contentWidth;
     if (userMarker.hidden) return;
     userMarker.style.left = `${userPos.x * TILE_SIZE - originOffsetX}px`;
-    userMarker.style.top = `${-(userPos.y + 1) * TILE_SIZE - originOffsetY}px`;
+    userMarker.style.top = `${-userPos.y * TILE_SIZE - originOffsetY}px`;
     userMarker.dataset.gender = userPos.gender || '';
     if (following) centerOnUser();
 }
@@ -424,7 +424,7 @@ window.addEventListener('mousemove', e => {
     const rect = viewport.getBoundingClientRect();
     const mx = (e.clientX - rect.left - panX) / scale + originOffsetX;
     const my = (e.clientY - rect.top - panY) / scale + originOffsetY;
-    coordsEl.textContent = `X: ${Math.floor(mx / TILE_SIZE)}, Y: ${Math.floor(-my / TILE_SIZE)}`;
+    coordsEl.textContent = `X: ${Math.floor(mx / TILE_SIZE)}, Y: ${-Math.floor(my / TILE_SIZE)}`;
     if (!isDragging) return;
     if (following) setFollow(false);
     panX = e.clientX - startX;
