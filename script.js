@@ -404,3 +404,23 @@ modal.addEventListener('click', e => { if (e.target === modal) modal.classList.a
 window.addEventListener('keydown', e => { if (e.key === 'Escape') modal.classList.add('hidden'); });
 
 init();
+
+// Toolbar status for the "you are here" marker. Click it to jump to yourself.
+const youStatus = document.createElement('button');
+youStatus.className = 'btn';
+youStatus.textContent = 'You: userscript not detected';
+coordsEl.before(youStatus);
+
+window.addEventListener('ct-position', () => {
+    if (!userPos) youStatus.textContent = 'You: waiting for Torn';
+    else if (userPos.slug !== activeSlug) youStatus.textContent = `You: on ${userPos.slug.replace(/_/g, ' ')}`;
+    else youStatus.textContent = `You: ${userPos.x}, ${userPos.y}`;
+});
+
+youStatus.addEventListener('click', () => {
+    if (userMarker.hidden) return;
+    scale = 1;
+    panX = viewport.clientWidth / 2 - (parseFloat(userMarker.style.left) + TILE_SIZE / 2);
+    panY = viewport.clientHeight / 2 - (parseFloat(userMarker.style.top) + TILE_SIZE / 2);
+    updateTransform();
+});
