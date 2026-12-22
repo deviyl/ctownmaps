@@ -228,3 +228,6 @@ body {
 #you-tip a, #locator-dialog a { color: #58a6ff; }
 #locator-dialog { margin: auto; max-width: 360px; padding: 16px; background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 8px; line-height: 1.5; }
 #locator-dialog p { margin-bottom: 10px; }
+
+#layer-gifts { position: absolute; top: 0; left: 0; z-index: 25; pointer-events: none; }
+.gift-marker { position: absolute; width: 30px; height: 30px; object-fit: contain; transform: scale(max(1, calc(0.7 / var(--zoom, 1)))); filter: drop-shadow(0 0 4px #ffd700) drop-shadow(0 0 2px #ffd700); }
