@@ -37,7 +37,6 @@ function placeUser() {
     userMarker.style.top = `${-(userPos.y + 1) * TILE_SIZE - originOffsetY}px`;
 }
 
-window.addEventListener('ct-position', e => { userPos = JSON.parse(e.detail); placeUser(); });
 
 function centerView() {
     const vw = viewport.clientWidth, vh = viewport.clientHeight;
@@ -411,11 +410,15 @@ youStatus.className = 'btn';
 youStatus.textContent = 'You: userscript not detected';
 coordsEl.before(youStatus);
 
-window.addEventListener('ct-position', () => {
+setInterval(() => {
+    const shared = document.documentElement.getAttribute('data-ct-position');
+    if (shared === null) return; // userscript not running on this page
+    userPos = JSON.parse(shared);
+    placeUser();
     if (!userPos) youStatus.textContent = 'You: waiting for Torn';
     else if (userPos.slug !== activeSlug) youStatus.textContent = `You: on ${userPos.slug.replace(/_/g, ' ')}`;
     else youStatus.textContent = `You: ${userPos.x}, ${userPos.y}`;
-});
+}, 1000);
 
 youStatus.addEventListener('click', () => {
     if (userMarker.hidden) return;
