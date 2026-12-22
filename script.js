@@ -147,7 +147,12 @@ function openCache(mode, action) {
     });
 }
 
+function showLayers(visible) {
+    layerBase.style.display = layerTop.style.display = visible ? '' : 'none';
+}
+
 function clearTiles() {
+    showLayers(true);
     layerBase.innerHTML = '';
     layerTop.innerHTML = '';
     tiles.clear();
@@ -193,17 +198,16 @@ async function showMap(text, run, resetView) {
     }
 
     const missing = [...wanted].filter(([key]) => !tiles.has(key));
+    if (!tiles.size) showLayers(false);
     for (let i = 0; i < missing.length; i += 1500) {
         const baseFrag = document.createDocumentFragment();
         const topFrag = document.createDocumentFragment();
         missing.slice(i, i + 1500).forEach(([key, o]) => {
-            const div = document.createElement('div');
+            const div = document.createElement('img');
             div.className = 'ct-tile';
-            const img = document.createElement('img');
-            img.loading = 'lazy';
-            img.draggable = false;
-            img.src = o.s.startsWith('http') ? o.s : o.s.startsWith('/') ? `https://www.torn.com${o.s}` : `${IMG_BASE}${encodeURI(o.s)}`;
-            div.appendChild(img);
+            div.loading = 'lazy';
+            div.draggable = false;
+            div.src = o.s.startsWith('http') ? o.s : o.s.startsWith('/') ? `https://www.torn.com${o.s}` : `${IMG_BASE}${encodeURI(o.s)}`;
             const tile = { o, div };
             place(tile);
             tiles.set(key, tile);
@@ -216,6 +220,7 @@ async function showMap(text, run, resetView) {
         if (run !== loadRun) return false;
     }
 
+    showLayers(true);
     loadedText = text;
     const stamp = new Date().toLocaleTimeString();
     statsEl.textContent = `${tiles.size} objects | ${Math.round(contentWidth / TILE_SIZE)}×${Math.round(contentHeight / TILE_SIZE)} tiles | updated ${stamp}`;
