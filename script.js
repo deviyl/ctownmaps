@@ -21,12 +21,11 @@ const contributorsList = document.getElementById('contributors-list');
 let scale = 1, panX = 0, panY = 0;
 let isDragging = false, startX = 0, startY = 0;
 let originOffsetX = 0, originOffsetY = 0, contentWidth = 0, contentHeight = 0;
-let activeSlug = 'christmas_town', activeSignature = '', pollTimer = null;
+let activeSlug = 'christmas_town', pollTimer = null;
 let activeContributors = {};
 
 const updateTransform = () => { canvas.style.setProperty('--zoom', scale); canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`; };
 
-// Your position, sent once a second by the userscript.
 const userMarker = document.getElementById('user-marker');
 let userPos = null, following = false;
 
@@ -80,10 +79,6 @@ function normalizeMapPayload(payload) {
     return { contributors: {}, objects: [] };
 }
 
-const computeSignature = objects => Array.isArray(objects)
-    ? `${objects.length}:${objects.map(o => `${o.x}|${o.y}|${o.w}|${o.h}|${o.t}|${o.s}`).sort().join(',')}`
-    : '';
-
 function renderContributorsModal() {
     const label = (mapSelect.value || activeSlug).replace(/_/g, ' ');
     modalTitle.textContent = `Map Contributors — ${label}`;
@@ -130,77 +125,126 @@ function renderContributorsModal() {
     });
 }
 
-function renderMap(payload, { resetView = true } = {}) {
-    const { contributors, objects } = normalizeMapPayload(payload);
-    activeContributors = contributors;
+const tiles = new Map();
+let loadedText = '', loadRun = 0, busy = 0;
+const loadingEl = document.getElementById('loading');
+const say = text => { loadingEl.textContent = text; };
+const tick = () => new Promise(resolve => setTimeout(resolve));
 
+function openCache(mode, action) {
+    return new Promise(resolve => {
+        try {
+            const open = indexedDB.open('ctownmaps', 1);
+            open.onupgradeneeded = () => open.result.createObjectStore('maps');
+            open.onerror = () => resolve(null);
+            open.onsuccess = () => {
+                const tx = open.result.transaction('maps', mode);
+                const request = action(tx.objectStore('maps'));
+                tx.oncomplete = () => { open.result.close(); resolve(request.result); };
+                tx.onabort = () => { open.result.close(); resolve(null); };
+            };
+        } catch (_) { resolve(null); }
+    });
+}
+
+function clearTiles() {
     layerBase.innerHTML = '';
     layerTop.innerHTML = '';
-    rendered = [];
+    tiles.clear();
+    loadedText = '';
+    contentWidth = contentHeight = 0;
+    placeUser();
+}
 
-    if (objects.length === 0) {
-        statsEl.textContent = 'No objects found in JSON.';
-        contentWidth = contentHeight = 0;
-        activeSignature = '0:';
-        return;
-    }
-
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    objects.forEach(o => {
-        if (o.x < minX) minX = o.x;
-        if (o.x + o.w > maxX) maxX = o.x + o.w;
-        if (o.y < minY) minY = o.y;
-        if (o.y + o.h > maxY) maxY = o.y + o.h;
+async function showMap(text, run, resetView) {
+    const { contributors, objects } = normalizeMapPayload(JSON.parse(text));
+    activeContributors = contributors;
+    const wanted = new Map(objects.map(o => [`${o.x}|${o.y}|${o.w}|${o.h}|${o.t}|${o.s}`, o]));
+    tiles.forEach((tile, key) => {
+        if (!wanted.has(key)) { tile.div.remove(); tiles.delete(key); }
     });
 
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    wanted.forEach(o => {
+        minX = Math.min(minX, o.x); maxX = Math.max(maxX, o.x + o.w);
+        minY = Math.min(minY, o.y); maxY = Math.max(maxY, o.y + o.h);
+    });
+    if (!wanted.size) minX = maxX = minY = maxY = 0;
+
+    const moved = minX !== originOffsetX || minY !== originOffsetY;
+    if (moved && !resetView) {
+        panX += (minX - originOffsetX) * scale;
+        panY += (minY - originOffsetY) * scale;
+        updateTransform();
+    }
     originOffsetX = minX;
     originOffsetY = minY;
     contentWidth = maxX - minX;
     contentHeight = maxY - minY;
-
-    const baseFrag = document.createDocumentFragment();
-    const topFrag = document.createDocumentFragment();
-
-    objects.forEach(o => {
-        const div = document.createElement('div');
-        div.className = 'ct-tile';
+    const place = ({ o, div }) => {
         div.style.cssText = `left:${o.x - minX}px;top:${o.y - minY}px;width:${o.w}px;height:${o.h}px;`;
-
-        const img = document.createElement('img');
-        img.src = o.s.startsWith('http') ? o.s : o.s.startsWith('/') ? `https://www.torn.com${o.s}` : `${IMG_BASE}${encodeURI(o.s)}`;
-        img.loading = 'lazy';
-        img.draggable = false;
-
-        div.appendChild(img);
-        rendered.push({ o, div });
-        (o.t === 1 ? topFrag : baseFrag).appendChild(div);
-    });
-
-    layerBase.appendChild(baseFrag);
-    layerTop.appendChild(topFrag);
-
-    activeSignature = computeSignature(objects);
-    const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    statsEl.textContent = `${objects.length} objects | ${Math.round(contentWidth / TILE_SIZE)}×${Math.round(contentHeight / TILE_SIZE)} tiles | updated ${stamp}`;
+    };
+    if (moved) tiles.forEach(place);
     drawPaint();
     placeUser();
     if (resetView) centerView();
+
+    const missing = [...wanted].filter(([key]) => !tiles.has(key));
+    for (let i = 0; i < missing.length; i += 1500) {
+        const baseFrag = document.createDocumentFragment();
+        const topFrag = document.createDocumentFragment();
+        missing.slice(i, i + 1500).forEach(([key, o]) => {
+            const div = document.createElement('div');
+            div.className = 'ct-tile';
+            const img = document.createElement('img');
+            img.loading = 'lazy';
+            img.draggable = false;
+            img.src = o.s.startsWith('http') ? o.s : o.s.startsWith('/') ? `https://www.torn.com${o.s}` : `${IMG_BASE}${encodeURI(o.s)}`;
+            div.appendChild(img);
+            const tile = { o, div };
+            place(tile);
+            tiles.set(key, tile);
+            (o.t === 1 ? topFrag : baseFrag).appendChild(div);
+        });
+        layerBase.appendChild(baseFrag);
+        layerTop.appendChild(topFrag);
+        say(`Loading... ${Math.min(100, Math.round((i + 1500) / missing.length * 100))}%`);
+        await tick();
+        if (run !== loadRun) return false;
+    }
+
+    loadedText = text;
+    const stamp = new Date().toLocaleTimeString();
+    statsEl.textContent = `${tiles.size} objects | ${Math.round(contentWidth / TILE_SIZE)}×${Math.round(contentHeight / TILE_SIZE)} tiles | updated ${stamp}`;
+    return true;
 }
 
-async function loadMapBySlug(slug, { silent = false } = {}) {
-    const isSameMap = slug === activeSlug && activeSignature !== '';
-    activeSlug = slug;
-    if (!silent || !isSameMap) statsEl.textContent = `Loading maps/${slug}.json...`;
-
+async function loadMapBySlug(slug, { fresh = false, silent = false } = {}) {
+    const run = ++loadRun;
+    busy++;
     try {
-        const res = await fetch(`./maps/${slug}.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (fresh || slug !== activeSlug || !loadedText) {
+            activeSlug = slug;
+            clearTiles();
+            say('Loading...');
+            if (fresh) await openCache('readwrite', store => store.delete(slug));
+            const cached = fresh ? null : await openCache('readonly', store => store.get(slug));
+            if (run !== loadRun) return;
+            if (cached) await showMap(cached, run, true);
+        }
+        if (run !== loadRun) return;
+        const res = await fetch(`./maps/${slug}.json`, { cache: fresh ? 'reload' : 'no-cache' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const payload = await res.json();
-        const { objects } = normalizeMapPayload(payload);
-        if (isSameMap && computeSignature(objects) === activeSignature) return;
-        renderMap(payload, { resetView: !isSameMap });
+        const text = await res.text();
+        if (run !== loadRun) return;
+        if (text !== loadedText && await showMap(text, run, !tiles.size)) {
+            await openCache('readwrite', store => store.put(text, slug));
+        }
+        if (run === loadRun) say('');
     } catch (err) {
-        if (!silent) statsEl.textContent = `Could not load maps/${slug}.json (${err.message}).`;
+        if (run === loadRun) say(silent || tiles.size ? '' : `Could not load the map (${err.message}).`);
+    } finally {
+        busy--;
     }
 }
 
@@ -236,21 +280,20 @@ async function init() {
     await loadMapBySlug(initial);
 
     pollTimer = setInterval(async () => {
-        if (document.hidden || painted.size) return; // keep drawings in place
+        if (document.hidden || painted.size || busy) return;
         await refreshDropdownList();
         await loadMapBySlug(mapSelect.value || activeSlug, { silent: true });
     }, POLL_INTERVAL_MS);
 }
 
-// Painting: cells are "tileX,tileY" in the same space as object positions.
 const layerPaint = document.getElementById('layer-paint');
 const btnDraw = document.getElementById('btn-draw');
 const btnClear = document.getElementById('btn-clear');
 const btnAdmin = document.getElementById('btn-admin');
 const adminDialog = document.getElementById('admin-dialog');
 const btnErase = document.getElementById('btn-erase');
-const painted = new Map(); // key -> highlight element
-let rendered = [], paintMode = null, lastCell = null;
+const painted = new Map();
+let paintMode = null, lastCell = null;
 
 function addPaintCell(key) {
     const [x, y] = key.split(',').map(Number);
@@ -264,14 +307,14 @@ function addPaintCell(key) {
 const btnSmaller = document.getElementById('btn-smaller');
 const btnBigger = document.getElementById('btn-bigger');
 const MAX_BRUSH = 15;
-let brushSize = 3; // tiles per side, always odd so it stays centred
+let brushSize = 3;
 
 function changeBrush(step) {
     brushSize = Math.min(Math.max(brushSize + step, 1), MAX_BRUSH);
     btnSmaller.disabled = brushSize === 1;
     btnBigger.disabled = brushSize === MAX_BRUSH;
     btnSmaller.title = btnBigger.title = `Brush: ${brushSize}×${brushSize} tiles`;
-    statsEl.textContent = `Brush: ${brushSize}×${brushSize} tiles`;
+    say(`Brush: ${brushSize}×${brushSize} tiles`);
 }
 btnSmaller.addEventListener('click', () => changeBrush(-2));
 btnBigger.addEventListener('click', () => changeBrush(2));
@@ -297,7 +340,7 @@ function drawPaint() {
 
 function clearPaint() {
     painted.clear();
-    rendered.forEach(r => r.div.classList.remove('doomed'));
+    tiles.forEach(r => r.div.classList.remove('doomed'));
     drawPaint();
 }
 
@@ -307,7 +350,7 @@ function paintAt(e) {
     const y = Math.floor(((e.clientY - rect.top - panY) / scale + originOffsetY) / TILE_SIZE);
     const [fromX, fromY] = lastCell || [x, y];
     const steps = Math.max(Math.abs(x - fromX), Math.abs(y - fromY), 1);
-    for (let i = 0; i <= steps; i++) { // fill gaps left by fast mouse moves
+    for (let i = 0; i <= steps; i++) {
         const cx = Math.round(fromX + (x - fromX) * i / steps);
         const cy = Math.round(fromY + (y - fromY) * i / steps);
         const half = (brushSize - 1) / 2;
@@ -328,7 +371,7 @@ btnErase.addEventListener('click', () => setPaintMode(paintMode === 'erase' ? nu
 btnClear.addEventListener('click', clearPaint);
 
 btnAdmin.addEventListener('click', () => {
-    const doomed = rendered.filter(({ o }) => {
+    const doomed = [...tiles.values()].filter(({ o }) => {
         for (let x = Math.floor(o.x / TILE_SIZE); x * TILE_SIZE < o.x + o.w; x++)
             for (let y = Math.floor(o.y / TILE_SIZE); y * TILE_SIZE < o.y + o.h; y++)
                 if (painted.has(`${x},${y}`)) return true;
@@ -336,31 +379,38 @@ btnAdmin.addEventListener('click', () => {
     });
     doomed.forEach(r => r.div.classList.add('doomed'));
     document.getElementById('admin-summary').textContent = `Delete ${doomed.length} objects (outlined in red)?`;
-    document.getElementById('admin-password').value = '';
+    const passwordInput = document.getElementById('admin-password');
+    passwordInput.value = '';
+    passwordInput.hidden = !!savedPassword();
     adminDialog.returnValue = '';
     adminDialog.showModal();
 });
 
 adminDialog.addEventListener('close', async () => {
     if (adminDialog.returnValue !== 'delete') {
-        rendered.forEach(r => r.div.classList.remove('doomed'));
+        tiles.forEach(r => r.div.classList.remove('doomed'));
         return;
     }
     const slug = activeSlug;
-    statsEl.textContent = 'Deleting...';
+    say('Deleting...');
+    const password = savedPassword() || document.getElementById('admin-password').value;
     try {
         const res = await fetch(WORKER_MAPS_URL.replace(/maps$/, 'delete'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ map: slug, password: document.getElementById('admin-password').value, cells: [...painted.keys()].map(k => k.split(',').map(Number)) })
+            body: JSON.stringify({ map: slug, password, cells: [...painted.keys()].map(k => k.split(',').map(Number)) })
         });
         const data = await res.json();
+        if (res.status === 401) savePassword('');
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-        rendered.filter(r => r.div.classList.contains('doomed')).forEach(r => r.div.remove());
+        savePassword(password);
+        tiles.forEach((tile, key) => {
+            if (tile.div.classList.contains('doomed')) { tile.div.remove(); tiles.delete(key); }
+        });
         clearPaint();
-        statsEl.textContent = 'Deleted. The site catches up in a minute or two.';
+        say('Deleted. The site catches up in a minute or two.');
     } catch (err) {
-        statsEl.textContent = `Delete failed: ${err.message}`;
+        say(`Delete failed: ${err.message}`);
     }
 });
 
@@ -376,7 +426,7 @@ window.addEventListener('mousemove', e => {
     const my = (e.clientY - rect.top - panY) / scale + originOffsetY;
     coordsEl.textContent = `X: ${Math.floor(mx / TILE_SIZE)}, Y: ${Math.floor(-my / TILE_SIZE)}`;
     if (!isDragging) return;
-    if (following) setFollow(false); // manual panning takes over
+    if (following) setFollow(false);
     panX = e.clientX - startX;
     panY = e.clientY - startY;
     updateTransform();
@@ -396,7 +446,6 @@ viewport.addEventListener('wheel', e => {
 
 mapSelect.addEventListener('change', () => {
     clearPaint();
-    activeSignature = '';
     const slug = mapSelect.value;
     const url = new URL(location.href);
     url.searchParams.set('map', slug);
@@ -409,13 +458,41 @@ btnContributors.addEventListener('click', () => {
     renderContributorsModal();
     modal.classList.remove('hidden');
 });
+document.getElementById('btn-reload').addEventListener('click', () => {
+    clearPaint();
+    loadMapBySlug(mapSelect.value || activeSlug, { fresh: true });
+});
+document.querySelector('.brand').addEventListener('click', e => {
+    if (e.detail === 3) statsEl.hidden = !statsEl.hidden;
+});
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const PASSWORD_KEY = 'ct_admin';
+function savedPassword() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(PASSWORD_KEY));
+        if (saved && saved.expires > Date.now()) return saved.value;
+        localStorage.removeItem(PASSWORD_KEY);
+    } catch (_) {}
+    return '';
+}
+function savePassword(value) {
+    try {
+        if (value) localStorage.setItem(PASSWORD_KEY, JSON.stringify({ value, expires: Date.now() + WEEK_MS }));
+        else localStorage.removeItem(PASSWORD_KEY);
+    } catch (_) {}
+}
+document.cookie = `ct_admin=; max-age=0; path=${location.pathname.replace(/[^/]*$/, '')}`;
+const renewPassword = () => { if (savedPassword()) savePassword(savedPassword()); };
+renewPassword();
+window.addEventListener('pointerdown', renewPassword);
+
 btnCloseModal.addEventListener('click', () => modal.classList.add('hidden'));
 modal.addEventListener('click', e => { if (e.target === modal) modal.classList.add('hidden'); });
 window.addEventListener('keydown', e => { if (e.key === 'Escape') modal.classList.add('hidden'); });
 
 init();
 
-// Toolbar status for the "you are here" marker. Click it to jump to yourself.
 const youStatus = document.createElement('button');
 youStatus.className = 'btn';
 youStatus.textContent = 'You: userscript not detected';
@@ -423,7 +500,7 @@ coordsEl.before(youStatus);
 
 setInterval(() => {
     const shared = document.documentElement.getAttribute('data-ct-position');
-    if (shared === null) return; // userscript not running on this page
+    if (shared === null) return;
     userPos = JSON.parse(shared);
     placeUser();
     if (!userPos) youStatus.textContent = 'You: waiting for Torn';
@@ -442,6 +519,6 @@ youStatus.addEventListener('click', () => {
     if (following) return setFollow(false);
     if (userMarker.hidden) return;
     setFollow(true);
-    scale = Math.max(scale, 1); // zoom in if the map is far out
+    scale = Math.max(scale, 1);
     centerOnUser();
 });
