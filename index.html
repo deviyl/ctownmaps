@@ -9,11 +9,13 @@
 <body>
     <header id="toolbar">
         <div class="brand">Christmas Town Map</div>
-        <div id="stats">Loading maps...</div>
+        <div id="stats" hidden></div>
+        <div id="loading" role="status">Loading...</div>
         <div class="controls">
             <select id="map-select" class="btn" aria-label="Select map">
                 <option value="christmas_town">christmas town</option>
             </select>
+            <button id="btn-reload" class="btn">Reload</button>
             <button id="btn-reset" class="btn">Center View</button>
             <button id="btn-contributors" class="btn">Map Contributors</button>
             <button id="btn-draw" class="btn">Draw</button>
