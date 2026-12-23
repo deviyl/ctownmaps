@@ -230,4 +230,13 @@ body {
 #locator-dialog p { margin-bottom: 10px; }
 
 #layer-gifts { position: absolute; top: 0; left: 0; z-index: 25; pointer-events: none; }
-.gift-marker { position: absolute; width: 30px; height: 30px; object-fit: contain; transform: scale(max(1, calc(0.7 / var(--zoom, 1)))); filter: drop-shadow(0 0 4px #ffd700) drop-shadow(0 0 2px #ffd700); }
+.item-marker { position: absolute; width: 30px; height: 30px; transform: scale(max(1, calc(0.7 / var(--zoom, 1)))); }
+.item-marker img, .item-marker svg { position: relative; width: 100%; height: 100%; object-fit: contain; display: block; }
+.item-marker.gift img { filter: drop-shadow(0 0 4px #ffd700) drop-shadow(0 0 2px #ffd700); }
+.item-marker.santa svg { filter: drop-shadow(0 0 4px #fff); }
+.item-marker.gold { --ring: #ffd700; }
+.item-marker.silver { --ring: #dfe6ee; }
+.item-marker.bronze { --ring: #e08a3c; }
+.item-marker.santa { --ring: #ff3b30; }
+.item-marker.gold::before, .item-marker.silver::before, .item-marker.bronze::before, .item-marker.santa::before { content: ""; position: absolute; inset: -30px; border-radius: 50%; border: 4px solid var(--ring); box-shadow: 0 0 14px 4px var(--ring), inset 0 0 14px 4px var(--ring); animation: ring-pulse 1.2s ease-in-out infinite; }
+@keyframes ring-pulse { 0%, 100% { transform: scale(0.65); opacity: 1; } 50% { transform: scale(1.15); opacity: 0.55; } }
