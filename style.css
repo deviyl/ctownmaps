@@ -239,6 +239,7 @@ body {
 .item-marker.bronze { --ring: #e08a3c; }
 .item-marker.santa { --ring: #ff3b30; }
 .item-marker.gift { --ring: #ffee00; }
+.item-marker.combo { --ring: #b45cff; }
 .item-marker.grinch { --ring: #2ee66b; }
-.item-marker.gold::before, .item-marker.silver::before, .item-marker.bronze::before, .item-marker.santa::before, .item-marker.gift::before, .item-marker.grinch::before { content: ""; position: absolute; inset: -30px; border-radius: 50%; border: 4px solid var(--ring); box-shadow: 0 0 14px 4px var(--ring), inset 0 0 14px 4px var(--ring); animation: ring-pulse 1.2s ease-in-out infinite; }
+.item-marker.gold::before, .item-marker.silver::before, .item-marker.bronze::before, .item-marker.santa::before, .item-marker.gift::before, .item-marker.grinch::before, .item-marker.combo::before { content: ""; position: absolute; inset: -30px; border-radius: 50%; border: 4px solid var(--ring); box-shadow: 0 0 14px 4px var(--ring), inset 0 0 14px 4px var(--ring); animation: ring-pulse 1.2s ease-in-out infinite; }
 @keyframes ring-pulse { 0%, 100% { transform: scale(0.65); opacity: 1; } 50% { transform: scale(1.15); opacity: 0.55; } }
