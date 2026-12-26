@@ -6,8 +6,6 @@ const TILE_SIZE = 30;
 
 const viewport = document.getElementById('viewport');
 const canvas = document.getElementById('world-canvas');
-const layerBase = document.getElementById('layer-base');
-const layerTop = document.getElementById('layer-top');
 const statsEl = document.getElementById('stats');
 const coordsEl = document.getElementById('coords');
 const mapSelect = document.getElementById('map-select');
@@ -24,7 +22,134 @@ let originOffsetX = 0, originOffsetY = 0, contentWidth = 0, contentHeight = 0;
 let activeSlug = 'christmas_town', pollTimer = null;
 let activeContributors = {};
 
-const updateTransform = () => { canvas.style.setProperty('--zoom', scale); canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`; };
+const updateTransform = () => { requestDraw(); canvas.style.setProperty('--zoom', scale); canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`; };
+
+const CHUNK = 960;
+const LODS = [0.125, 0.25, 0.5, 1];
+const MAX_CACHE_PIXELS = 40e6;
+const tiles = new Map(), chunkIndex = new Map(), bitmaps = new Map(), images = new Map(), doomed = new Set();
+let drawPending = false;
+const mapCanvas = document.createElement('canvas');
+mapCanvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;';
+viewport.prepend(mapCanvas);
+const mapContext = mapCanvas.getContext('2d');
+new ResizeObserver(() => requestDraw()).observe(viewport);
+
+const imageUrl = s => s.startsWith('http') ? s : s.startsWith('/') ? `https://www.torn.com${s}` : `${IMG_BASE}${encodeURI(s)}`;
+
+function loadImage(url) {
+    let entry = images.get(url);
+    if (!entry) {
+        const img = new Image();
+        entry = { img, done: false };
+        entry.ready = new Promise(resolve => { img.onload = img.onerror = () => { entry.done = true; resolve(); }; });
+        img.src = url;
+        images.set(url, entry);
+    }
+    return entry;
+}
+
+function forChunks(o, action) {
+    for (let x = Math.floor(o.x / CHUNK); x * CHUNK < o.x + o.w; x++)
+        for (let y = Math.floor(o.y / CHUNK); y * CHUNK < o.y + o.h; y++)
+            action(`${x},${y}`);
+}
+
+function setObjects(next) {
+    const dirty = new Set();
+    const mark = chunk => dirty.add(chunk);
+    tiles.forEach((o, key) => { if (!next.has(key)) forChunks(o, mark); });
+    next.forEach((o, key) => { if (!tiles.has(key)) forChunks(o, mark); });
+    const entries = [...next];
+    tiles.clear();
+    chunkIndex.clear();
+    entries.forEach(([key, o]) => tiles.set(key, o));
+    entries.map(entry => entry[1]).sort((a, b) => a.t - b.t).forEach(o => forChunks(o, chunk => {
+        if (!chunkIndex.has(chunk)) chunkIndex.set(chunk, []);
+        chunkIndex.get(chunk).push(o);
+    }));
+    dirty.forEach(chunk => LODS.forEach(lod => bitmaps.delete(`${chunk}|${lod}`)));
+    requestDraw();
+}
+
+function buildBitmap(chunk, x, y, lod) {
+    const bitmap = document.createElement('canvas');
+    bitmap.width = bitmap.height = CHUNK * lod;
+    const context = bitmap.getContext('2d');
+    context.setTransform(lod, 0, 0, lod, -x * CHUNK * lod, -y * CHUNK * lod);
+    chunkIndex.get(chunk).forEach(o => {
+        const { img } = loadImage(imageUrl(o.s));
+        if (img.naturalWidth) context.drawImage(img, o.x, o.y, o.w, o.h);
+    });
+    bitmaps.set(`${chunk}|${lod}`, bitmap);
+    return bitmap;
+}
+
+function requestDraw() {
+    if (drawPending) return;
+    drawPending = true;
+    requestAnimationFrame(draw);
+}
+
+function draw() {
+    drawPending = false;
+    const ratio = window.devicePixelRatio || 1;
+    const width = Math.round(viewport.clientWidth * ratio), height = Math.round(viewport.clientHeight * ratio);
+    if (mapCanvas.width !== width || mapCanvas.height !== height) {
+        mapCanvas.width = width;
+        mapCanvas.height = height;
+    }
+    mapContext.clearRect(0, 0, width, height);
+    if (!tiles.size) return;
+
+    const lod = LODS.find(value => value >= scale * ratio) || 1;
+    const screenX = world => Math.round((panX + (world - originOffsetX) * scale) * ratio);
+    const screenY = world => Math.round((panY + (world - originOffsetY) * scale) * ratio);
+    const first = (pan, origin) => Math.floor((origin - pan / scale) / CHUNK);
+    const last = (pan, origin, size) => Math.floor((origin + (size - pan) / scale) / CHUNK);
+    const started = performance.now();
+    const used = new Set();
+    let unfinished = false;
+
+    for (let x = first(panX, originOffsetX); x <= last(panX, originOffsetX, viewport.clientWidth); x++) {
+        for (let y = first(panY, originOffsetY); y <= last(panY, originOffsetY, viewport.clientHeight); y++) {
+            const chunk = `${x},${y}`;
+            if (!chunkIndex.has(chunk)) continue;
+            const key = `${chunk}|${lod}`;
+            let bitmap = bitmaps.get(key);
+            if (bitmap) {
+                bitmaps.delete(key);
+                bitmaps.set(key, bitmap);
+            } else if (performance.now() - started < 24) {
+                bitmap = buildBitmap(chunk, x, y, lod);
+            } else {
+                unfinished = true;
+                bitmap = LODS.map(value => bitmaps.get(`${chunk}|${value}`)).find(Boolean);
+            }
+            used.add(key);
+            if (!bitmap) continue;
+            const left = screenX(x * CHUNK), top = screenY(y * CHUNK);
+            mapContext.drawImage(bitmap, left, top, screenX((x + 1) * CHUNK) - left, screenY((y + 1) * CHUNK) - top);
+        }
+    }
+
+    mapContext.strokeStyle = '#ff2d55';
+    mapContext.lineWidth = 2 * ratio;
+    doomed.forEach(key => {
+        const o = tiles.get(key);
+        if (o) mapContext.strokeRect(screenX(o.x), screenY(o.y), o.w * scale * ratio, o.h * scale * ratio);
+    });
+
+    let pixels = 0;
+    bitmaps.forEach(bitmap => { pixels += bitmap.width * bitmap.height; });
+    for (const [key, bitmap] of bitmaps) {
+        if (pixels <= MAX_CACHE_PIXELS) break;
+        if (used.has(key)) continue;
+        bitmaps.delete(key);
+        pixels -= bitmap.width * bitmap.height;
+    }
+    if (unfinished) requestDraw();
+}
 
 const userMarker = document.getElementById('user-marker');
 let userPos = null, following = false;
@@ -163,7 +288,6 @@ function renderContributorsModal() {
     });
 }
 
-const tiles = new Map();
 let loadedText = '', loadRun = 0, busy = 0;
 const loadingEl = document.getElementById('loading');
 const say = text => { loadingEl.textContent = text; };
@@ -185,27 +309,30 @@ function openCache(mode, action) {
     });
 }
 
-function showLayers(visible) {
-    layerBase.style.display = layerTop.style.display = visible ? '' : 'none';
-}
-
 function clearTiles() {
-    showLayers(true);
-    layerBase.innerHTML = '';
-    layerTop.innerHTML = '';
     tiles.clear();
+    chunkIndex.clear();
+    bitmaps.clear();
+    doomed.clear();
+    images.forEach((entry, url) => { if (entry.done && !entry.img.naturalWidth) images.delete(url); });
     loadedText = '';
     contentWidth = contentHeight = 0;
+    requestDraw();
     placeUser();
 }
 
 async function showMap(text, run, resetView) {
     const { contributors, objects } = normalizeMapPayload(JSON.parse(text));
-    activeContributors = contributors;
     const wanted = new Map(objects.map(o => [`${o.x}|${o.y}|${o.w}|${o.h}|${o.t}|${o.s}`, o]));
-    tiles.forEach((tile, key) => {
-        if (!wanted.has(key)) { tile.div.remove(); tiles.delete(key); }
-    });
+
+    const pending = [...new Set(objects.map(o => imageUrl(o.s)))].map(loadImage).filter(entry => !entry.done);
+    let finished = 0;
+    await Promise.all(pending.map(entry => entry.ready.then(() => {
+        finished++;
+        if (run === loadRun) say(`Loading images... ${Math.round(finished / pending.length * 100)}%`);
+    })));
+    if (run !== loadRun) return false;
+    activeContributors = contributors;
 
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     wanted.forEach(o => {
@@ -224,10 +351,7 @@ async function showMap(text, run, resetView) {
     originOffsetY = minY;
     contentWidth = maxX - minX;
     contentHeight = maxY - minY;
-    const place = ({ o, div }) => {
-        div.style.cssText = `left:${o.x - minX}px;top:${o.y - minY}px;width:${o.w}px;height:${o.h}px;`;
-    };
-    if (moved) tiles.forEach(place);
+    setObjects(wanted);
     drawPaint();
     placeUser();
     if (resetView) {
@@ -235,30 +359,6 @@ async function showMap(text, run, resetView) {
         else centerView();
     }
 
-    const missing = [...wanted].filter(([key]) => !tiles.has(key));
-    if (!tiles.size) showLayers(false);
-    for (let i = 0; i < missing.length; i += 1500) {
-        const baseFrag = document.createDocumentFragment();
-        const topFrag = document.createDocumentFragment();
-        missing.slice(i, i + 1500).forEach(([key, o]) => {
-            const div = document.createElement('img');
-            div.className = 'ct-tile';
-            div.loading = 'lazy';
-            div.draggable = false;
-            div.src = o.s.startsWith('http') ? o.s : o.s.startsWith('/') ? `https://www.torn.com${o.s}` : `${IMG_BASE}${encodeURI(o.s)}`;
-            const tile = { o, div };
-            place(tile);
-            tiles.set(key, tile);
-            (o.t === 1 ? topFrag : baseFrag).appendChild(div);
-        });
-        layerBase.appendChild(baseFrag);
-        layerTop.appendChild(topFrag);
-        say(`Loading... ${Math.min(100, Math.round((i + 1500) / missing.length * 100))}%`);
-        await tick();
-        if (run !== loadRun) return false;
-    }
-
-    showLayers(true);
     loadedText = text;
     const stamp = new Date().toLocaleTimeString();
     statsEl.textContent = `${tiles.size} objects | ${Math.round(contentWidth / TILE_SIZE)}×${Math.round(contentHeight / TILE_SIZE)} tiles | updated ${stamp}`;
@@ -386,7 +486,8 @@ function drawPaint() {
 
 function clearPaint() {
     painted.clear();
-    tiles.forEach(r => r.div.classList.remove('doomed'));
+    doomed.clear();
+    requestDraw();
     drawPaint();
 }
 
@@ -417,14 +518,16 @@ btnErase.addEventListener('click', () => setPaintMode(paintMode === 'erase' ? nu
 btnClear.addEventListener('click', clearPaint);
 
 btnAdmin.addEventListener('click', () => {
-    const doomed = [...tiles.values()].filter(({ o }) => {
+    const hit = [...tiles].filter(([, o]) => {
         for (let x = Math.floor(o.x / TILE_SIZE); x * TILE_SIZE < o.x + o.w; x++)
             for (let y = Math.floor(o.y / TILE_SIZE); y * TILE_SIZE < o.y + o.h; y++)
                 if (painted.has(`${x},${y}`)) return true;
         return false;
     });
-    doomed.forEach(r => r.div.classList.add('doomed'));
-    document.getElementById('admin-summary').textContent = `Delete ${doomed.length} objects (outlined in red)?`;
+    doomed.clear();
+    hit.forEach(([key]) => doomed.add(key));
+    requestDraw();
+    document.getElementById('admin-summary').textContent = `Delete ${hit.length} objects (outlined in red)?`;
     const passwordInput = document.getElementById('admin-password');
     passwordInput.value = '';
     passwordInput.hidden = !!savedPassword();
@@ -434,7 +537,8 @@ btnAdmin.addEventListener('click', () => {
 
 adminDialog.addEventListener('close', async () => {
     if (adminDialog.returnValue !== 'delete') {
-        tiles.forEach(r => r.div.classList.remove('doomed'));
+        doomed.clear();
+    requestDraw();
         return;
     }
     const slug = activeSlug;
@@ -450,9 +554,9 @@ adminDialog.addEventListener('close', async () => {
         if (res.status === 401) savePassword('');
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         savePassword(password);
-        tiles.forEach((tile, key) => {
-            if (tile.div.classList.contains('doomed')) { tile.div.remove(); tiles.delete(key); }
-        });
+        const remaining = new Map(tiles);
+        doomed.forEach(key => remaining.delete(key));
+        setObjects(remaining);
         clearPaint();
         say('Deleted. The site catches up in a minute or two.');
     } catch (err) {
