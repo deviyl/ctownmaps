@@ -55,26 +55,20 @@ function forChunks(o, action) {
             action(`${x},${y}`);
 }
 
-const STACK_ORDER = [/^Ground\//, /^(River|Indoor Carpets)\//, /^(Snow Patches|Snow Patches Transparent|Snow Edges)\//, /^(Road|Paths|Bridge)\//];
-const stackRank = o => {
-    const rank = STACK_ORDER.findIndex(pattern => pattern.test(o.s));
-    return rank < 0 ? STACK_ORDER.length : rank;
-};
-
 function setObjects(next) {
-    const dirty = new Set();
-    const mark = chunk => dirty.add(chunk);
-    tiles.forEach((o, key) => { if (!next.has(key)) forChunks(o, mark); });
-    next.forEach((o, key) => { if (!tiles.has(key)) forChunks(o, mark); });
+    const signature = list => list.map(o => `${o.x}|${o.y}|${o.w}|${o.h}|${o.t}|${o.s}`).join();
+    const before = new Map([...chunkIndex].map(([chunk, list]) => [chunk, signature(list)]));
     const entries = [...next];
     tiles.clear();
     chunkIndex.clear();
     entries.forEach(([key, o]) => tiles.set(key, o));
-    entries.map(entry => entry[1]).sort((a, b) => a.t - b.t || stackRank(a) - stackRank(b)).forEach(o => forChunks(o, chunk => {
+    entries.map(entry => entry[1]).sort((a, b) => a.t - b.t).forEach(o => forChunks(o, chunk => {
         if (!chunkIndex.has(chunk)) chunkIndex.set(chunk, []);
         chunkIndex.get(chunk).push(o);
     }));
-    dirty.forEach(chunk => LODS.forEach(lod => bitmaps.delete(`${chunk}|${lod}`)));
+    new Set([...before.keys(), ...chunkIndex.keys()]).forEach(chunk => {
+        if (before.get(chunk) !== signature(chunkIndex.get(chunk) || [])) LODS.forEach(lod => bitmaps.delete(`${chunk}|${lod}`));
+    });
     requestDraw();
 }
 
