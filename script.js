@@ -55,6 +55,12 @@ function forChunks(o, action) {
             action(`${x},${y}`);
 }
 
+const STACK_ORDER = [/^Ground\//, /^(River|Indoor Carpets)\//, /^(Road|Paths|Bridge)\//, /^(Snow Patches|Snow Patches Transparent|Snow Edges)\//];
+const stackRank = o => {
+    const rank = STACK_ORDER.findIndex(pattern => pattern.test(o.s));
+    return rank < 0 ? STACK_ORDER.length : rank;
+};
+
 function setObjects(next) {
     const dirty = new Set();
     const mark = chunk => dirty.add(chunk);
@@ -64,7 +70,7 @@ function setObjects(next) {
     tiles.clear();
     chunkIndex.clear();
     entries.forEach(([key, o]) => tiles.set(key, o));
-    entries.map(entry => entry[1]).sort((a, b) => a.t - b.t).forEach(o => forChunks(o, chunk => {
+    entries.map(entry => entry[1]).sort((a, b) => a.t - b.t || stackRank(a) - stackRank(b)).forEach(o => forChunks(o, chunk => {
         if (!chunkIndex.has(chunk)) chunkIndex.set(chunk, []);
         chunkIndex.get(chunk).push(o);
     }));
