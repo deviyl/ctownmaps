@@ -191,14 +191,37 @@ function placeGifts() {
     });
 }
 
+let glide = null, glideFrame = 0;
+
 function placeUser() {
     placeGifts();
     userMarker.hidden = !userPos || userPos.slug !== activeSlug || !contentWidth;
-    if (userMarker.hidden) return;
-    userMarker.style.left = `${userPos.x * TILE_SIZE - originOffsetX}px`;
-    userMarker.style.top = `${-userPos.y * TILE_SIZE - originOffsetY}px`;
+    if (userMarker.hidden) {
+        glide = null;
+        return;
+    }
+    const now = performance.now();
+    const { x, y, slug } = userPos;
+    if (!glide || glide.slug !== slug || Math.hypot(x - glide.toX, y - glide.toY) > 5) {
+        glide = { slug, x, y, fromX: x, fromY: y, toX: x, toY: y, start: now, duration: 0 };
+    } else if (x !== glide.toX || y !== glide.toY) {
+        const duration = Math.min(Math.max(now - glide.start, 200), 600);
+        Object.assign(glide, { fromX: glide.x, fromY: glide.y, toX: x, toY: y, start: now, duration });
+    }
     userMarker.dataset.gender = userPos.gender || '';
+    drawUser();
+}
+
+function drawUser() {
+    cancelAnimationFrame(glideFrame);
+    if (!glide || userMarker.hidden) return;
+    const progress = glide.duration ? Math.min((performance.now() - glide.start) / glide.duration, 1) : 1;
+    glide.x = glide.fromX + (glide.toX - glide.fromX) * progress;
+    glide.y = glide.fromY + (glide.toY - glide.fromY) * progress;
+    userMarker.style.left = `${glide.x * TILE_SIZE - originOffsetX}px`;
+    userMarker.style.top = `${-glide.y * TILE_SIZE - originOffsetY}px`;
     if (following) centerOnUser();
+    if (progress < 1) glideFrame = requestAnimationFrame(drawUser);
 }
 
 function centerOnUser() {
@@ -711,5 +734,5 @@ youStatus.addEventListener('click', () => {
 
 setTimeout(() => {
     updateYou();
-    setInterval(updateYou, 1000);
+    setInterval(updateYou, 200);
 }, 1500);
