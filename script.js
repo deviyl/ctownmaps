@@ -55,7 +55,7 @@ function forChunks(o, action) {
             action(`${x},${y}`);
 }
 
-const STACK_ORDER = [/^Ground\//, /^(River|Indoor Carpets)\//, /^(Road|Paths|Bridge)\//, /^(Snow Patches|Snow Patches Transparent|Snow Edges)\//];
+const STACK_ORDER = [/^Ground\//, /^(River|Indoor Carpets)\//, /^(Snow Patches|Snow Patches Transparent|Snow Edges)\//, /^(Road|Paths|Bridge)\//];
 const stackRank = o => {
     const rank = STACK_ORDER.findIndex(pattern => pattern.test(o.s));
     return rank < 0 ? STACK_ORDER.length : rank;
