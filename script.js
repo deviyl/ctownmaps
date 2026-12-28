@@ -176,7 +176,8 @@ function placeGifts() {
     list.forEach(g => {
         const marker = document.createElement('div');
         const chest = (g.src || '').match(/\/chests\/.*?(\d+)\.\w+/);
-        const kind = g.kind || ((g.src || '').includes('/combinationChest/') ? 'combo' : chest ? CHEST_KINDS[chest[1]] || 'gold' : 'gift');
+        const keyColour = (g.src || '').match(/\/keys\/.*?(bronze|silver|gold)\//);
+        const kind = g.kind || (keyColour ? keyColour[1] : ((g.src || '').includes('/combinationChest/') ? 'combo' : chest ? CHEST_KINDS[chest[1]] || 'gold' : 'gift'));
         marker.className = `item-marker ${kind}`;
         marker.style.left = `${g.x - originOffsetX}px`;
         marker.style.top = `${g.y - originOffsetY}px`;
