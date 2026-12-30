@@ -157,38 +157,61 @@ let userPos = null, following = false;
 const giftLayer = document.createElement('div');
 giftLayer.id = 'layer-gifts';
 canvas.appendChild(giftLayer);
-let giftsShown = '';
 
 const CHEST_KINDS = { 1: 'gold', 2: 'silver', 3: 'bronze' };
-const SANTA_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -3 23 23" fill="#FA5B27" stroke="black" stroke-width="1"><path d="M10.47,2.19C9,2,8.19,2.7,7.24,3.4c0-.11-.2.07-.28.05s0-.1,0-.12a3.19,3.19,0,0,0,.91-1.46A.77.77,0,0,0,7,1.13a.85.85,0,0,0-.5.16A2.05,2.05,0,0,0,5.51,0c-.65-.2-1.6.34-2.17,1.29l-.26.45c-.28.06-.48.16-.48.27s.25.24.59.29a2.29,2.29,0,0,0-.07.28,2.18,2.18,0,0,0-.35.57h0c-.13,0-.19.24-.13.47a2.94,2.94,0,0,0-.05.51s0,.09,0,.14A3.83,3.83,0,0,0,.72,5.38a2.89,2.89,0,0,0-.61.89c-.42,1,.49,1.42,1.12,1.31h0c.48-.09.89,0,.93.16s.14.69.17,1c0,0,0,0,0,.08a.8.8,0,0,1,0,.23s0,0,0,0h0a.59.59,0,0,1-.29.3c-.47.29-1.1.77-1.14,1.32,0,.8.39,1.35,2.56,1.51.16.74.25,1.72.31,2.06-2,.16-2.7.08-2.36,1.26.2.68,1.63.54,2.53.19s1-.65,1-.85V12.24h.19v2.62c0,.2,0,.46,1,.85s2.29.49,2.5-.19c.34-1.18-.34-1.1-2.34-1.26.06-.34.16-1.33.31-2.08C9.37,12,9.28,11,8.94,9.75a4.62,4.62,0,0,1-.19-.47c0-.58-.06-.8-.06-1.23V7.92a3.15,3.15,0,0,0,.94.25c2.49.3,4.1-1.26,4.29-2.5S13,2.5,10.47,2.19Z"/></svg>`;
-const GRINCH_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -3 23 23" fill="#327f68" stroke="black" stroke-width="1"><path d="M11.26,12c.1.6-.25.49-.41.33a13.64,13.64,0,0,0-1.13-.91c-.56-.43-.59-.76-.59-.76.31-.16.14-.38.09-.47A.29.29,0,0,0,9,10c-.15,0-.21-.39-.23-.69s.08-2.08,0-2.28A5.88,5.88,0,0,0,8.52,6c-.14-.22-.5-.2-.87-.23a2.28,2.28,0,0,1-.75-.23L7.35,5c.6,1,1.7-.26,1.7-.26l.14-.07c.78,0,.65-.35.7-.62a.29.29,0,0,0-.17-.35c.12-.14.21,0,.4.2s.14,1.1.14,1.1a1,1,0,0,0,.16-.28.51.51,0,0,0,.12.24,1.31,1.31,0,0,1,.12.47,1.47,1.47,0,0,0-.05-.76A2.38,2.38,0,0,1,10.75,4a1.6,1.6,0,0,0,.64.75,5.61,5.61,0,0,1,.61.44c-.06-.21-.2-.28-.5-.54s-.33-.41-.33-.41a.86.86,0,0,0,.77.17c-.73-.15-.79-.54-.79-.54a.67.67,0,0,0,.54-.23.62.62,0,0,1-.76,0,1,1,0,0,0-1.41-.55c.11-.53-.12-.6-.12-.6A5,5,0,0,0,8.92.62C8.8.36,8.74.05,8.52,0S8,.29,8,.29a1.3,1.3,0,0,0-.81.37.7.7,0,0,0-.76.3c-.11.1-.29.31-.29.31-.38-.08-.35.25-.35.25-1.4-.1-1.53.33-1.53.33A3.4,3.4,0,0,1,3.69,2a2.66,2.66,0,0,0-1.32.37,3.45,3.45,0,0,0-.53,1.39A.43.43,0,0,0,1.67,4l-.07.05L1.45,4l0-.52L1.32,4C1,3.22.65,3.18.65,3.18a1,1,0,0,1,.42,1C.65,3.28.31,3.23.31,3.23A1.56,1.56,0,0,1,.92,4.35,2.2,2.2,0,0,0,0,3.89a2.31,2.31,0,0,1,1.1,1l.11.31.09.07h.18l.12.14h.33l.1,0,.11,0,.25-.1,0,.24a1.47,1.47,0,0,0-.35.8c-1.07.86,0,1,0,1l.22.16L2.61,8l.32.33V8.5L3,8.61l0,.15h.1s.36.15.54.25.32.43.75.48.7.11.91.49-.19.88-.54,1.32a7.12,7.12,0,0,0-.75,1.62c-.36-.25-.59.11-.71.34s-.74.5-.62.9.47.29.92.46a2.56,2.56,0,0,1,1.1.95c.31.4.39.37.83.41s1,0,1.07-.58S6.23,15,6.23,15s.14.35-.09.54-.59-.17-.72-.3-.32-.47-.44-.57-.33-.46-.27-.52l0,0a1.27,1.27,0,0,0,.11-.3c.09-.09.06-.31.06-.31a7.58,7.58,0,0,1,.78-1.37c.34-.47.79-1.1,1.16-1.58s.1-.81-.07-1.1-.85-1.2-.85-1.2l0-.09L5.85,8V8l.06,0,.16,0,0-.08h.07V7.7l0-.08h.16l0-.09.06,0,.31-.07,0-.11s.42-.23.54-.19.17.5.25,1a11.34,11.34,0,0,1,.27,1.83,2.61,2.61,0,0,1-.43,1.24.54.54,0,0,0,0,.64c.13.21.51.11,1,.08s1.77.88,2.11,1.06,1,.21,1-.31S11.26,12,11.26,12ZM8,3.13l.26-.23s.28-.14.3-.37c0,0,.25-.11.24-.32,0,0,.09-.33.21-.32s.25.63.37.65-.41.36-.3.71a8.66,8.66,0,0,0-.66.58c-.23.24-.44.38-.43.24A7.47,7.47,0,0,0,8,3.13Zm-5.17,1s-.12-.31.06-.32S2.79,4.13,2.79,4.13Z"/></svg>`;
-const NPC_SVGS = { santa: SANTA_SVG, grinch: GRINCH_SVG, skeleton: '<span>💀</span>' };
+const markers = new Map();
+
+function npcIcon(npc) {
+    const create = name => document.createElementNS('http://www.w3.org/2000/svg', name);
+    const svg = create('svg');
+    svg.setAttribute('viewBox', npc.viewBox || '0 -3 23 23');
+    svg.setAttribute('fill', npc.fill);
+    svg.setAttribute('stroke', 'black');
+    svg.setAttribute('stroke-width', '1');
+    npc.paths.forEach(d => {
+        const path = create('path');
+        path.setAttribute('d', d);
+        svg.appendChild(path);
+    });
+    return svg;
+}
+
+function createMarker(g) {
+    const marker = document.createElement('div');
+    if (g.kind === 'npc') {
+        marker.className = 'item-marker npc';
+        if (/^#[0-9a-f]{3,8}$/i.test(g.fill)) marker.style.setProperty('--ring', g.fill);
+        marker.appendChild(npcIcon(g));
+        return marker;
+    }
+    const chest = g.src.match(/\/chests\/.*?(\d+)\.\w+/);
+    const keyColour = g.src.match(/\/keys\/.*?(bronze|silver|gold)\//);
+    const kind = keyColour ? keyColour[1] : g.src.includes('/combinationChest/') ? 'combo' : chest ? CHEST_KINDS[chest[1]] || 'gold' : 'gift';
+    marker.className = `item-marker ${kind}`;
+    const img = document.createElement('img');
+    img.src = new URL(g.src, 'https://www.torn.com').href;
+    marker.appendChild(img);
+    return marker;
+}
 
 function placeGifts() {
-    const list = JSON.parse(document.documentElement.getAttribute('data-ct-gifts') || '[]')
-        .filter(g => g.slug === activeSlug)
-        .map(({ x, y, src, kind }) => ({ x, y, src, kind }));
-    const key = JSON.stringify([list, activeSlug, originOffsetX, originOffsetY, !!contentWidth]);
-    if (key === giftsShown) return;
-    giftsShown = key;
-    giftLayer.innerHTML = '';
-    if (!contentWidth) return;
+    const list = !contentWidth ? [] : JSON.parse(document.documentElement.getAttribute('data-ct-gifts') || '[]')
+        .filter(g => g.slug === activeSlug && (g.kind === 'npc' ? g.paths : g.src));
+    const wanted = new Set();
     list.forEach(g => {
-        const marker = document.createElement('div');
-        const chest = (g.src || '').match(/\/chests\/.*?(\d+)\.\w+/);
-        const keyColour = (g.src || '').match(/\/keys\/.*?(bronze|silver|gold)\//);
-        const kind = g.kind || (keyColour ? keyColour[1] : ((g.src || '').includes('/combinationChest/') ? 'combo' : chest ? CHEST_KINDS[chest[1]] || 'gold' : 'gift'));
-        marker.className = `item-marker ${kind}`;
+        const id = g.kind === 'npc' ? `npc|${g.id}` : `${g.src}|${g.x}|${g.y}`;
+        wanted.add(id);
+        if (!markers.has(id)) {
+            const marker = createMarker(g);
+            markers.set(id, marker);
+            giftLayer.appendChild(marker);
+        }
+        const marker = markers.get(id);
         marker.style.left = `${g.x - originOffsetX}px`;
         marker.style.top = `${g.y - originOffsetY}px`;
-        if (NPC_SVGS[kind]) {
-            marker.innerHTML = NPC_SVGS[kind];
-        } else {
-            const img = document.createElement('img');
-            img.src = new URL(g.src, 'https://www.torn.com').href;
-            marker.appendChild(img);
-        }
-        giftLayer.appendChild(marker);
+    });
+    markers.forEach((marker, id) => {
+        if (!wanted.has(id)) { marker.remove(); markers.delete(id); }
     });
 }
 
@@ -738,7 +761,7 @@ setTimeout(() => {
     setInterval(updateYou, 200);
 }, 1500);
 
-const STATUS_TAGS = new Set(['DIV', 'P', 'SPAN', 'IMG', 'BUTTON', 'I', 'B', 'STRONG', 'EM', 'BR']);
+const STATUS_TAGS = new Set(['DIV', 'P', 'SPAN', 'IMG', 'I', 'B', 'STRONG', 'EM', 'BR']);
 const STATUS_UI_KEY = 'ct_status_ui';
 
 function tornUrl(value) {
@@ -752,11 +775,11 @@ function copySafe(source, target) {
     source.childNodes.forEach(node => {
         if (node.nodeType === Node.TEXT_NODE) return target.append(node.textContent);
         if (node.nodeType !== Node.ELEMENT_NODE) return;
+        if (node.tagName === 'BUTTON') return;
         if (!STATUS_TAGS.has(node.tagName)) return copySafe(node, target);
         const copy = document.createElement(node.tagName);
         if (node.getAttribute('class')) copy.className = node.getAttribute('class');
         if (node.tagName === 'IMG') copy.src = tornUrl(node.getAttribute('src') || '');
-        if (node.tagName === 'BUTTON') copy.type = 'button';
         copy.style.color = node.style.color;
         const background = node.style.backgroundImage.match(/^url\("(.*)"\)$/);
         if (background && tornUrl(background[1])) copy.style.backgroundImage = `url("${tornUrl(background[1]).replace(/"/g, '%22')}")`;
@@ -836,9 +859,7 @@ function itemName(src) {
 }
 
 function nearbyItems() {
-    if (!userPos) return [];
-    return JSON.parse(document.documentElement.getAttribute('data-ct-gifts') || '[]')
-        .filter(g => g.src && g.slug === userPos.slug)
+    return JSON.parse(document.documentElement.getAttribute('data-ct-nearby') || '[]')
         .map(g => ({ name: itemName(g.src), x: Math.round(g.x / TILE_SIZE), y: Math.round(-g.y / TILE_SIZE) }));
 }
 
@@ -847,15 +868,14 @@ function decorateChest(items) {
     const icon = dialog && dialog.querySelector('i');
     if (!icon) return;
     const words = dialog.textContent.toLowerCase();
-    const here = items.find(item => item.name.endsWith('Chest') && item.x === userPos.x && item.y === userPos.y);
+    const here = userPos && items.find(item => item.name.endsWith('Chest') && item.x === userPos.x && item.y === userPos.y);
     const kind = ['combination', 'gold', 'silver', 'bronze'].find(name => words.includes(name))
         || (here && here.name.split(' ')[0].toLowerCase())
         || (icon.className.includes('chests-4') ? 'gold' : '');
     const column = CHEST_ART.indexOf(kind);
     if (column < 0) return;
-    const opened = ![...dialog.querySelectorAll('button')].some(button => button.textContent.trim().toUpperCase() === 'OPEN');
     icon.classList.add('chest-art');
-    icon.style.backgroundPosition = `${column / 3 * 100}% ${opened ? 100 : 0}%`;
+    icon.style.backgroundPosition = `${column / 3 * 100}% 0%`;
 }
 
 function updateStatusPanel() {
