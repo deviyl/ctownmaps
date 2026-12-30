@@ -737,3 +737,95 @@ setTimeout(() => {
     updateYou();
     setInterval(updateYou, 200);
 }, 1500);
+
+const STATUS_TAGS = new Set(['DIV', 'P', 'SPAN', 'IMG', 'BUTTON', 'I', 'B', 'STRONG', 'EM', 'BR']);
+const STATUS_UI_KEY = 'ct_status_ui';
+
+function tornUrl(value) {
+    try {
+        const url = new URL(value, 'https://www.torn.com');
+        return url.protocol === 'https:' && /(^|\.)torn\.com$/.test(url.hostname) ? url.href : '';
+    } catch (_) { return ''; }
+}
+
+function copySafe(source, target) {
+    source.childNodes.forEach(node => {
+        if (node.nodeType === Node.TEXT_NODE) return target.append(node.textContent);
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        if (!STATUS_TAGS.has(node.tagName)) return copySafe(node, target);
+        const copy = document.createElement(node.tagName);
+        if (node.getAttribute('class')) copy.className = node.getAttribute('class');
+        if (node.tagName === 'IMG') copy.src = tornUrl(node.getAttribute('src') || '');
+        if (node.tagName === 'BUTTON') copy.type = 'button';
+        copy.style.color = node.style.color;
+        const background = node.style.backgroundImage.match(/^url\("(.*)"\)$/);
+        if (background && tornUrl(background[1])) copy.style.backgroundImage = `url("${tornUrl(background[1]).replace(/"/g, '%22')}")`;
+        copySafe(node, copy);
+        target.append(copy);
+    });
+}
+
+const statusPanel = document.createElement('div');
+statusPanel.id = 'status-panel';
+statusPanel.innerHTML = '<div id="status-head"><span>Status</span><button type="button" title="Collapse">▾</button><button type="button" title="Close">×</button></div><div id="status-body"></div>';
+const statusOpen = document.createElement('button');
+statusOpen.id = 'status-open';
+statusOpen.className = 'btn';
+statusOpen.title = 'Show status';
+statusOpen.textContent = '💬';
+document.body.append(statusPanel, statusOpen);
+const [statusHead, statusBody] = statusPanel.children;
+const [, collapseButton, closeButton] = statusHead.children;
+
+let statusUi = { x: 16, y: 60, closed: false, collapsed: false };
+try { Object.assign(statusUi, JSON.parse(localStorage.getItem(STATUS_UI_KEY))); } catch (_) {}
+let statusHtml = '';
+
+function showStatusPanel() {
+    statusPanel.hidden = statusUi.closed || !statusHtml;
+    statusOpen.hidden = !statusUi.closed || !statusHtml;
+    statusBody.hidden = statusUi.collapsed;
+    collapseButton.textContent = statusUi.collapsed ? '▸' : '▾';
+    if (statusPanel.hidden) return;
+    statusUi.x = Math.max(0, Math.min(statusUi.x, window.innerWidth - statusPanel.offsetWidth));
+    statusUi.y = Math.max(0, Math.min(statusUi.y, window.innerHeight - statusHead.offsetHeight));
+    statusPanel.style.left = `${statusUi.x}px`;
+    statusPanel.style.top = `${statusUi.y}px`;
+}
+
+function saveStatusUi() {
+    try { localStorage.setItem(STATUS_UI_KEY, JSON.stringify(statusUi)); } catch (_) {}
+    showStatusPanel();
+}
+
+collapseButton.addEventListener('click', () => { statusUi.collapsed = !statusUi.collapsed; saveStatusUi(); });
+closeButton.addEventListener('click', () => { statusUi.closed = true; saveStatusUi(); });
+statusOpen.addEventListener('click', () => { statusUi.closed = false; saveStatusUi(); });
+statusHead.addEventListener('pointerdown', e => {
+    if (e.target.tagName === 'BUTTON') return;
+    e.preventDefault();
+    const offsetX = e.clientX - statusUi.x, offsetY = e.clientY - statusUi.y;
+    const move = event => { statusUi.x = event.clientX - offsetX; statusUi.y = event.clientY - offsetY; showStatusPanel(); };
+    const stop = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', stop);
+        window.removeEventListener('pointercancel', stop);
+        saveStatusUi();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+});
+window.addEventListener('resize', showStatusPanel);
+
+function updateStatusPanel() {
+    const html = document.documentElement.getAttribute('data-ct-status') || '';
+    if (html === statusHtml) return;
+    statusHtml = html;
+    statusBody.replaceChildren();
+    copySafe(new DOMParser().parseFromString(html, 'text/html').body, statusBody);
+    showStatusPanel();
+}
+
+showStatusPanel();
+setInterval(updateStatusPanel, 250);
