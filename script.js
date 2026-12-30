@@ -767,7 +767,7 @@ function copySafe(source, target) {
 
 const statusPanel = document.createElement('div');
 statusPanel.id = 'status-panel';
-statusPanel.innerHTML = '<div id="status-head"><span>Status</span><button type="button" title="Collapse">▾</button><button type="button" title="Close">×</button></div><div id="status-body"></div>';
+statusPanel.innerHTML = '<div id="status-head"><span>Status</span><button type="button" title="Collapse">▾</button><button type="button" title="Close">×</button></div><div id="status-body"><div id="status-items"></div><hr><div id="status-html"></div></div>';
 const statusOpen = document.createElement('button');
 statusOpen.id = 'status-open';
 statusOpen.className = 'btn';
@@ -776,14 +776,19 @@ statusOpen.textContent = '💬';
 document.body.append(statusPanel, statusOpen);
 const [statusHead, statusBody] = statusPanel.children;
 const [, collapseButton, closeButton] = statusHead.children;
+const [statusItems, statusRule, statusContent] = statusBody.children;
+const CHEST_ART = ['combination', 'gold', 'silver', 'bronze'];
+let statusItemsKey = '';
 
 let statusUi = { x: 16, y: 60, closed: false, collapsed: false };
 try { Object.assign(statusUi, JSON.parse(localStorage.getItem(STATUS_UI_KEY))); } catch (_) {}
 let statusHtml = '';
 
 function showStatusPanel() {
-    statusPanel.hidden = statusUi.closed || !statusHtml;
-    statusOpen.hidden = !statusUi.closed || !statusHtml;
+    const empty = !statusHtml && !statusItems.childElementCount;
+    statusPanel.hidden = statusUi.closed || empty;
+    statusOpen.hidden = !statusUi.closed || empty;
+    statusRule.hidden = !statusHtml || !statusItems.childElementCount;
     statusBody.hidden = statusUi.collapsed;
     collapseButton.textContent = statusUi.collapsed ? '▸' : '▾';
     if (statusPanel.hidden) return;
@@ -818,12 +823,63 @@ statusHead.addEventListener('pointerdown', e => {
 });
 window.addEventListener('resize', showStatusPanel);
 
+function itemName(src) {
+    const chest = src.match(/\/chests\/.*?(\d+)\.\w+/);
+    const key = src.match(/\/keys\/.*?(bronze|silver|gold)\//);
+    const title = word => word.charAt(0).toUpperCase() + word.slice(1);
+    if (src.includes('/combinationChest/')) return 'Combination Chest';
+    if (chest) return `${title(CHEST_ART[chest[1]] || 'unknown')} Chest`;
+    if (key) return `${title(key[1])} Key`;
+    if (src.includes('/gifts/')) return 'Mystery Gift';
+    const folder = src.match(/\/christmas_town\/([^/]+)\//);
+    return folder ? title(folder[1]) : 'Item';
+}
+
+function nearbyItems() {
+    if (!userPos) return [];
+    return JSON.parse(document.documentElement.getAttribute('data-ct-gifts') || '[]')
+        .filter(g => g.src && g.slug === userPos.slug)
+        .map(g => ({ name: itemName(g.src), x: Math.round(g.x / TILE_SIZE), y: Math.round(-g.y / TILE_SIZE) }));
+}
+
+function decorateChest(items) {
+    const dialog = statusContent.querySelector('.chest-dialog');
+    const icon = dialog && dialog.querySelector('i');
+    if (!icon) return;
+    const words = dialog.textContent.toLowerCase();
+    const here = items.find(item => item.name.endsWith('Chest') && item.x === userPos.x && item.y === userPos.y);
+    const kind = ['combination', 'gold', 'silver', 'bronze'].find(name => words.includes(name))
+        || (here && here.name.split(' ')[0].toLowerCase())
+        || (icon.className.includes('chests-4') ? 'gold' : '');
+    const column = CHEST_ART.indexOf(kind);
+    if (column < 0) return;
+    const opened = ![...dialog.querySelectorAll('button')].some(button => button.textContent.trim().toUpperCase() === 'OPEN');
+    icon.classList.add('chest-art');
+    icon.style.backgroundPosition = `${column / 3 * 100}% ${opened ? 100 : 0}%`;
+}
+
 function updateStatusPanel() {
     const html = document.documentElement.getAttribute('data-ct-status') || '';
-    if (html === statusHtml) return;
+    const items = nearbyItems();
+    const itemsKey = JSON.stringify(items);
+    if (html === statusHtml && itemsKey === statusItemsKey) return;
+    if (itemsKey !== statusItemsKey) {
+        statusItemsKey = itemsKey;
+        statusItems.replaceChildren();
+        if (items.length) {
+            const heading = document.createElement('strong');
+            heading.textContent = 'Nearby Items';
+            statusItems.append(heading, ...items.map(item => {
+                const line = document.createElement('div');
+                line.textContent = `${item.name} at ${item.x}, ${item.y}`;
+                return line;
+            }));
+        }
+    }
     statusHtml = html;
-    statusBody.replaceChildren();
-    copySafe(new DOMParser().parseFromString(html, 'text/html').body, statusBody);
+    statusContent.replaceChildren();
+    copySafe(new DOMParser().parseFromString(html, 'text/html').body, statusContent);
+    decorateChest(items);
     showStatusPanel();
 }
 
