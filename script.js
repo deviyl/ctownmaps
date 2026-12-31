@@ -967,7 +967,9 @@ function updateStatusPanel() {
     }
     statusHtml = html;
     statusContent.replaceChildren();
-    copySafe(new DOMParser().parseFromString(html, 'text/html').body, statusContent);
+    const source = new DOMParser().parseFromString(html, 'text/html').body;
+    if (source.querySelector('[class*="ctMiniGameWrapper"]') || html.includes('spinWheelAnimation')) statusContent.textContent = 'Playing Minigame';
+    else copySafe(source, statusContent);
     decorateChest(items);
     showStatusPanel();
 }
