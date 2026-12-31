@@ -111,3 +111,4 @@ body { height: 100dvh; }
 #status-body div:has(> [class*="prize___"]), #status-body [class*="prizesRow"] { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
 #status-body [class*="prize___"] { display: flex; align-items: center; justify-content: center; min-width: 60px; min-height: 48px; padding: 4px; background: #dde3e7; border: 1px solid #b4c0c8; border-radius: 4px; }
 #status-html:not(:empty) { padding-bottom: 1px; }
+#status-body .combination-dialog { padding: 12px; }
