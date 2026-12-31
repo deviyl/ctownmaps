@@ -629,6 +629,71 @@ window.addEventListener('mousemove', e => {
     updateTransform();
 });
 
+const touches = new Map();
+let pinched = false;
+
+viewport.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') return;
+    viewport.setPointerCapture(e.pointerId);
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY });
+    lastCell = null;
+    if (touches.size > 1) pinched = true;
+});
+
+viewport.addEventListener('pointermove', e => {
+    const touch = touches.get(e.pointerId);
+    if (!touch) return;
+    const pair = () => [...touches.values()].slice(0, 2).map(t => ({ x: t.x, y: t.y }));
+    const [oldA, oldB] = pair();
+    const dx = e.clientX - touch.x, dy = e.clientY - touch.y;
+    touch.x = e.clientX;
+    touch.y = e.clientY;
+
+    if (touches.size === 1) {
+        if (pinched && paintMode) return;
+        if (paintMode) return paintAt(e);
+        if (following && Math.hypot(e.clientX - touch.startX, e.clientY - touch.startY) < 8) return;
+        setFollow(false);
+        panX += dx;
+        panY += dy;
+        return updateTransform();
+    }
+
+    const [newA, newB] = pair();
+    const rect = viewport.getBoundingClientRect();
+    const middle = (a, b) => ({ x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top });
+    const from = middle(oldA, oldB), to = middle(newA, newB);
+    const before = Math.hypot(oldA.x - oldB.x, oldA.y - oldB.y);
+    const after = Math.hypot(newA.x - newB.x, newA.y - newB.y);
+    const newScale = Math.min(Math.max(scale * (before ? after / before : 1), Math.min(0.02, scale)), 4);
+    panX = to.x - (from.x - panX) * (newScale / scale);
+    panY = to.y - (from.y - panY) * (newScale / scale);
+    scale = newScale;
+    updateTransform();
+    if (following) centerOnUser();
+});
+
+const endTouch = e => {
+    if (!touches.delete(e.pointerId)) return;
+    lastCell = null;
+    if (!touches.size) pinched = false;
+};
+viewport.addEventListener('pointerup', endTouch);
+viewport.addEventListener('pointercancel', endTouch);
+
+const menu = document.getElementById('menu');
+const btnMenu = document.getElementById('btn-menu');
+function setMenu(open) {
+    menu.classList.toggle('open', open);
+    btnMenu.setAttribute('aria-expanded', String(open));
+}
+btnMenu.addEventListener('click', () => setMenu(!menu.classList.contains('open')));
+menu.addEventListener('click', e => {
+    const button = e.target.closest('button');
+    if (button && button.id !== 'btn-smaller' && button.id !== 'btn-bigger') setMenu(false);
+});
+viewport.addEventListener('pointerdown', () => setMenu(false));
+
 viewport.addEventListener('wheel', e => {
     e.preventDefault();
     const newScale = Math.min(Math.max(scale * (e.deltaY < 0 ? 1.12 : 0.89), 0.1), 4);
@@ -782,7 +847,10 @@ function copySafe(source, target) {
         if (node.tagName === 'IMG') copy.src = tornUrl(node.getAttribute('src') || '');
         copy.style.color = node.style.color;
         const background = node.style.backgroundImage.match(/^url\("(.*)"\)$/);
-        if (background && tornUrl(background[1])) copy.style.backgroundImage = `url("${tornUrl(background[1]).replace(/"/g, '%22')}")`;
+        if (background && tornUrl(background[1])) {
+            copy.classList.add('has-background');
+            copy.style.setProperty('--background', `url("${tornUrl(background[1]).replace(/"/g, '%22')}")`);
+        }
         copySafe(node, copy);
         target.append(copy);
     });
