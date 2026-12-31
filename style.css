@@ -98,3 +98,13 @@ body { height: 100dvh; }
 #menu { display: contents; }
 #btn-menu { display: none; }
 @media (max-width: 700px) { #toolbar { position: relative; z-index: 250; height: auto; flex-wrap: wrap; gap: 8px; padding: 8px; } .brand { order: 1; flex: 1 1 calc(100% - 60px); } #btn-menu { display: block; order: 2; } .controls { order: 3; margin-left: 0; } #you-wrap { order: 4; } #coords { order: 5; margin-left: auto; min-width: 0; } #loading { order: 6; } #stats { order: 7; flex-basis: 100%; } #loading:empty { display: none; } #menu { display: none; position: absolute; top: 100%; right: 8px; flex-direction: column; gap: 8px; min-width: 160px; padding: 8px; background: #161b22; border: 1px solid #30363d; border-radius: 0 0 8px 8px; } #menu.open { display: flex; } #menu .btn { padding-top: 10px; padding-bottom: 10px; } #map-select { max-width: 108px; } #you-status { width: 17ch; font-size: 11px; padding-left: 4px; padding-right: 4px; } #coords { font-size: 11px; white-space: nowrap; } }
+#status-body [class*="score-board"] { padding: 8px; }
+#status-body ul { list-style: none; margin: 8px 0 0; padding: 0; border: 1px solid #b4c0c8; }
+#status-body li { display: grid; grid-template-columns: 34px 1fr 44px; align-items: center; min-height: 30px; border-top: 1px solid #b4c0c8; background: #dde3e7; }
+#status-body li:first-child { border-top: 0; background: #cfd8de; font-weight: 700; }
+#status-body li[class*="current-user"] { background: #c4ddd6; color: #1f7a62; font-weight: 700; }
+#status-body li > div { padding: 2px 4px; min-width: 0; }
+#status-body .honor-text-wrap { position: relative; display: inline-block; max-width: 100%; line-height: 0; }
+#status-body .honor-text-wrap img { display: block; width: 200px; max-width: 100%; }
+#status-body .honor-text-svg { display: none; }
+#status-body .honor-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font: 700 10px/1 monospace; letter-spacing: 1px; text-transform: uppercase; text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000; }
