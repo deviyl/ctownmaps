@@ -947,6 +947,22 @@ function decorateChest(items) {
     icon.style.backgroundPosition = `${column / 3 * 100}% 0%`;
 }
 
+function showCombinationChest(source) {
+    const dialog = document.createElement('div');
+    dialog.className = 'combination-dialog';
+    const art = document.createElement('i');
+    art.className = 'chest-art';
+    art.style.backgroundPosition = '0% 0%';
+    dialog.appendChild(art);
+    const message = source.querySelector('[class*="message___"]');
+    if (message) {
+        const text = document.createElement('div');
+        copySafe(message, text);
+        dialog.appendChild(text);
+    }
+    statusContent.appendChild(dialog);
+}
+
 function updateStatusPanel() {
     const html = document.documentElement.getAttribute('data-ct-status') || '';
     const items = nearbyItems();
@@ -970,7 +986,8 @@ function updateStatusPanel() {
     const source = new DOMParser().parseFromString(html, 'text/html').body;
     const playing = !source.querySelector('[class*="score-board"]')
         && (source.querySelector('[class*="ctMiniGameWrapper"]') || html.includes('spinWheelAnimation'));
-    if (playing) statusContent.textContent = 'Playing Minigame';
+    if (source.querySelector('[class*="combination___"]')) showCombinationChest(source);
+    else if (playing) statusContent.textContent = 'Playing Minigame';
     else copySafe(source, statusContent);
     decorateChest(items);
     showStatusPanel();
