@@ -968,7 +968,9 @@ function updateStatusPanel() {
     statusHtml = html;
     statusContent.replaceChildren();
     const source = new DOMParser().parseFromString(html, 'text/html').body;
-    if (source.querySelector('[class*="ctMiniGameWrapper"]') || html.includes('spinWheelAnimation')) statusContent.textContent = 'Playing Minigame';
+    const playing = !source.querySelector('[class*="score-board"]')
+        && (source.querySelector('[class*="ctMiniGameWrapper"]') || html.includes('spinWheelAnimation'));
+    if (playing) statusContent.textContent = 'Playing Minigame';
     else copySafe(source, statusContent);
     decorateChest(items);
     showStatusPanel();
