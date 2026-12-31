@@ -108,3 +108,6 @@ body { height: 100dvh; }
 #status-body .honor-text-wrap img { display: block; width: 200px; max-width: 100%; }
 #status-body .honor-text-svg { display: none; }
 #status-body .honor-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font: 700 10px/1 monospace; letter-spacing: 1px; text-transform: uppercase; text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000; }
+#status-body div:has(> [class*="prize___"]), #status-body [class*="prizesRow"] { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
+#status-body [class*="prize___"] { display: flex; align-items: center; justify-content: center; min-width: 60px; min-height: 48px; padding: 4px; background: #dde3e7; border: 1px solid #b4c0c8; border-radius: 4px; }
+#status-html:not(:empty) { padding-bottom: 1px; }
