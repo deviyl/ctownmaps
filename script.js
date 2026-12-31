@@ -826,7 +826,8 @@ setTimeout(() => {
     setInterval(updateYou, 200);
 }, 1500);
 
-const STATUS_TAGS = new Set(['DIV', 'P', 'SPAN', 'IMG', 'I', 'B', 'STRONG', 'EM', 'BR']);
+const STATUS_TAGS = new Set(['DIV', 'P', 'SPAN', 'IMG', 'I', 'B', 'STRONG', 'EM', 'BR', 'UL', 'LI']);
+const STATUS_SKIP = new Set(['BUTTON', 'STYLE', 'SCRIPT', 'TEMPLATE', 'NOSCRIPT']);
 const STATUS_UI_KEY = 'ct_status_ui';
 
 function tornUrl(value) {
@@ -840,7 +841,7 @@ function copySafe(source, target) {
     source.childNodes.forEach(node => {
         if (node.nodeType === Node.TEXT_NODE) return target.append(node.textContent);
         if (node.nodeType !== Node.ELEMENT_NODE) return;
-        if (node.tagName === 'BUTTON') return;
+        if (STATUS_SKIP.has(node.tagName.toUpperCase())) return;
         if (!STATUS_TAGS.has(node.tagName)) return copySafe(node, target);
         const copy = document.createElement(node.tagName);
         if (node.getAttribute('class')) copy.className = node.getAttribute('class');
