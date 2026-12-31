@@ -15,17 +15,20 @@
             <select id="map-select" class="btn" aria-label="Select map">
                 <option value="christmas_town">christmas town</option>
             </select>
-            <button id="btn-reload" class="btn">Reload</button>
-            <button id="btn-reset" class="btn">Center View</button>
-            <button id="btn-contributors" class="btn" hidden>Map Contributors</button>
-            <button id="btn-draw" class="btn">Draw</button>
-            <button id="btn-erase" class="btn" hidden>Erase</button>
-            <button id="btn-smaller" class="btn" aria-label="Smaller brush" hidden>−</button>
-            <button id="btn-bigger" class="btn" aria-label="Bigger brush" hidden>+</button>
-            <button id="btn-clear" class="btn" hidden>Clear</button>
-            <button id="btn-admin" class="btn" hidden>Admin</button>
+            <div id="menu">
+                <button id="btn-reload" class="btn">Reload</button>
+                <button id="btn-reset" class="btn">Center View</button>
+                <button id="btn-contributors" class="btn" hidden>Map Contributors</button>
+                <button id="btn-draw" class="btn">Draw</button>
+                <button id="btn-erase" class="btn" hidden>Erase</button>
+                <button id="btn-smaller" class="btn" aria-label="Smaller brush" hidden>−</button>
+                <button id="btn-bigger" class="btn" aria-label="Bigger brush" hidden>+</button>
+                <button id="btn-clear" class="btn" hidden>Clear</button>
+                <button id="btn-admin" class="btn" hidden>Admin</button>
+            </div>
         </div>
         <div id="coords">X: --, Y: --</div>
+        <button id="btn-menu" class="btn" aria-label="Menu" aria-expanded="false">☰</button>
     </header>
 
     <main id="viewport">
